@@ -1,0 +1,1 @@
+R2's server (sending PDFs for signatures): TypeScript run by one AWS Lambda, with in-memory stand-ins for DynamoDB, S3 and SES in tests (docs/plan.md › How it's built). One folder per job under `src/`.
