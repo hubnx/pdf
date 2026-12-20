@@ -1,0 +1,89 @@
+:root,
+[data-theme="light"],
+[data-theme="dark"] {
+  --hubnx-tile-background: #4a7000;
+  --hubnx-tile-glyph: #ffffff;
+  --hubnx-font-family-sans: system-ui, sans-serif;
+  --hubnx-font-family-mono: ui-monospace, monospace;
+  --hubnx-font-size-xs: 0.75rem;
+  --hubnx-font-size-sm: 0.875rem;
+  --hubnx-font-size-md: 1rem;
+  --hubnx-font-size-lg: 1.125rem;
+  --hubnx-font-size-xl: 1.25rem;
+  --hubnx-font-size-2xl: 1.5rem;
+  --hubnx-line-height-tight: 1.25;
+  --hubnx-line-height-normal: 1.5;
+  --hubnx-font-weight-regular: 400;
+  --hubnx-font-weight-medium: 500;
+  --hubnx-font-weight-semibold: 600;
+  --hubnx-font-weight-bold: 700;
+  --hubnx-spacing-xs: 0.25rem;
+  --hubnx-spacing-sm: 0.5rem;
+  --hubnx-spacing-md: 1rem;
+  --hubnx-spacing-lg: 1.5rem;
+  --hubnx-spacing-xl: 2rem;
+  --hubnx-spacing-2xl: 3rem;
+  --hubnx-radius-sm: 0.25rem;
+  --hubnx-radius-md: 0.5rem;
+  --hubnx-radius-lg: 0.75rem;
+  --hubnx-focus-ring-width: 3px;
+  --hubnx-focus-ring-offset: 2px;
+}
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --hubnx-canvas: #eff1ed;
+  --hubnx-surface: #f8f9f6;
+  --hubnx-surface-raised: #ffffff;
+  --hubnx-border: #cdd2c9;
+  --hubnx-border-strong: #777e72;
+  --hubnx-text-primary: #1a2117;
+  --hubnx-text-secondary: #505a4c;
+  --hubnx-text-on-accent: #ffffff;
+  --hubnx-accent: #4a7000;
+  --hubnx-accent-hover: #385600;
+  --hubnx-focus-ring: #005bbb;
+  --hubnx-report-valid-text: #006341;
+  --hubnx-report-valid-background: #e0f6eb;
+  --hubnx-report-warning-text: #814800;
+  --hubnx-report-warning-background: #fff1d1;
+  --hubnx-report-invalid-text: #a5232c;
+  --hubnx-report-invalid-background: #ffe9e8;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --hubnx-canvas: #121412;
+  --hubnx-surface: #1a1d1a;
+  --hubnx-surface-raised: #232723;
+  --hubnx-border: #41473f;
+  --hubnx-border-strong: #858e81;
+  --hubnx-text-primary: #f4f6f1;
+  --hubnx-text-secondary: #bdc6b8;
+  --hubnx-text-on-accent: #172200;
+  --hubnx-accent: #a8d94a;
+  --hubnx-accent-hover: #bee969;
+  --hubnx-focus-ring: #84c4ff;
+  --hubnx-report-valid-text: #76e1b3;
+  --hubnx-report-valid-background: #10382c;
+  --hubnx-report-warning-text: #ffcd70;
+  --hubnx-report-warning-background: #402e10;
+  --hubnx-report-invalid-text: #ffa6a6;
+  --hubnx-report-invalid-background: #431e23;
+}
+
+:focus-visible {
+  outline: var(--hubnx-focus-ring-width) solid var(--hubnx-focus-ring);
+  outline-offset: var(--hubnx-focus-ring-offset);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
