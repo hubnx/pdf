@@ -1,0 +1,9 @@
+# Outputs kept for later or for an audit.
+/local/
+node_modules/
+dist/
+.DS_Store
+__pycache__/
+# Maintainers' local notes, kept out of the public tree (as hubnx/video, hubnx/music and hubnx/agent do).
+/CLAUDE.md
+/docs/claude/

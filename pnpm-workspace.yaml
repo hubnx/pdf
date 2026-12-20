@@ -1,0 +1,5 @@
+packages:
+  - app
+  - gate0
+allowBuilds:
+  node: true # the Node runtime package.json's devEngines asks for, on a computer whose own Node is older
