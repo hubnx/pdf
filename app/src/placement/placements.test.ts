@@ -4,6 +4,7 @@ import {
   ClipboardEmptyError,
   createPlacementBoard,
   DuplicateFieldNameError,
+  DuplicatePlacementIdError,
   InvalidPlacementBoxError,
   PlacementNotFoundError,
   UnsupportedInkColourError,
@@ -178,4 +179,98 @@ test("invalid IDs, empty paste, duplicate fields, and recolouring a picture seal
   ).toThrow(InvalidPlacementBoxError);
 
   expect(() => board.list({ pageNumber: 4 })).toThrow(InvalidPageSelectionError);
+});
+
+test("repeated placement IDs are refused on place and paste without overwriting existing items", () => {
+  const ids = ["item-1", "item-1", "item-1"];
+  let index = 0;
+  const board = createPlacementBoard({
+    totalPages: 3,
+    nextId: () => ids[index++]!,
+  });
+
+  const [original] = board.placeAcrossPages({
+    target: { mode: "one", pageNumber: 1 },
+    box: { x: 0.1, y: 0.1, width: 0.2, height: 0.1 },
+    payload: { kind: "signature", signatureAssetId: "sig-original", inkColour: "black" },
+  });
+  expect(original?.id).toBe("item-1");
+
+  expect(() =>
+    board.placeAcrossPages({
+      target: { mode: "one", pageNumber: 2 },
+      box: { x: 0.2, y: 0.2, width: 0.2, height: 0.1 },
+      payload: { kind: "signature", signatureAssetId: "sig-overwrite", inkColour: "red" },
+    }),
+  ).toThrow(DuplicatePlacementIdError);
+
+  board.copy("item-1");
+  expect(() => board.paste({ targetPageNumber: 2 })).toThrow(DuplicatePlacementIdError);
+
+  expect(board.list()).toEqual([original]);
+});
+
+test("placing across pages makes all IDs before changing the board so midway failure leaves nothing placed", () => {
+  let calls = 0;
+  const board = createPlacementBoard({
+    totalPages: 4,
+    nextId: () => {
+      calls += 1;
+      if (calls === 2) throw new Error("id generator failed");
+      return `item-${calls}`;
+    },
+  });
+
+  expect(() =>
+    board.placeAcrossPages({
+      target: { mode: "chosen", expression: "1-3" },
+      box: { x: 0.1, y: 0.1, width: 0.2, height: 0.1 },
+      payload: { kind: "initials", signatureAssetId: "init-1", inkColour: "blue" },
+    }),
+  ).toThrow("id generator failed");
+
+  expect(board.list()).toEqual([]);
+
+  const duplicateBatchBoard = createPlacementBoard({
+    totalPages: 4,
+    nextId: () => "same-id",
+  });
+  expect(() =>
+    duplicateBatchBoard.placeAcrossPages({
+      target: { mode: "chosen", expression: "1-2" },
+      box: { x: 0.1, y: 0.1, width: 0.2, height: 0.1 },
+      payload: { kind: "initials", signatureAssetId: "init-1", inkColour: "blue" },
+    }),
+  ).toThrow(DuplicatePlacementIdError);
+  expect(duplicateBatchBoard.list()).toEqual([]);
+});
+
+test("boxes within edge tolerance are clamped inside [0, 1] page bounds", () => {
+  const board = makeBoard(3);
+  const [rightEdge] = board.placeAcrossPages({
+    target: { mode: "one", pageNumber: 1 },
+    box: { x: 0.8, y: 0.8, width: 0.2 + 5e-10, height: 0.2 + 5e-10 },
+    payload: { kind: "signature", signatureAssetId: "sig-edge", inkColour: "black" },
+  });
+  expect(rightEdge!.box.x).toBeGreaterThanOrEqual(0);
+  expect(rightEdge!.box.y).toBeGreaterThanOrEqual(0);
+  expect(rightEdge!.box.x + rightEdge!.box.width).toBeLessThanOrEqual(1);
+  expect(rightEdge!.box.y + rightEdge!.box.height).toBeLessThanOrEqual(1);
+
+  const [minSizeEdge] = board.placeAcrossPages({
+    target: { mode: "one", pageNumber: 2 },
+    box: { x: 0.98 + 5e-10, y: 0.98 + 5e-10, width: 0.02, height: 0.02 },
+    payload: { kind: "initials", signatureAssetId: "init-edge", inkColour: "blue" },
+  });
+  expect(minSizeEdge!.box.width).toBeGreaterThanOrEqual(0.02);
+  expect(minSizeEdge!.box.height).toBeGreaterThanOrEqual(0.02);
+  expect(minSizeEdge!.box.x + minSizeEdge!.box.width).toBeLessThanOrEqual(1);
+  expect(minSizeEdge!.box.y + minSizeEdge!.box.height).toBeLessThanOrEqual(1);
+
+  const [fullPage] = board.placeAcrossPages({
+    target: { mode: "one", pageNumber: 3 },
+    box: { x: 0, y: 0, width: 1 + 5e-10, height: 1 + 5e-10 },
+    payload: { kind: "signature", signatureAssetId: "sig-full", inkColour: "red" },
+  });
+  expect(fullPage!.box).toEqual({ x: 0, y: 0, width: 1, height: 1 });
 });

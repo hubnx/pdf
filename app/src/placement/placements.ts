@@ -1,5 +1,6 @@
+import type { SignatureInkColour } from "../signature/draw.ts";
 import { expandPageSelection, type PageSelectionTarget } from "./page-selection.ts";
-import type { PlacementInkColour, StampContent } from "./stamps.ts";
+import type { StampContent } from "./stamps.ts";
 
 export interface NormalizedBox {
   x: number;
@@ -10,8 +11,8 @@ export interface NormalizedBox {
 
 // Kept as its own union because TypeScript's Omit<PlacedItem, ...> does not distribute over unions.
 export type PlacedItemPayload =
-  | { kind: "signature"; signatureAssetId: string; inkColour: PlacementInkColour }
-  | { kind: "initials"; signatureAssetId: string; inkColour: PlacementInkColour }
+  | { kind: "signature"; signatureAssetId: string; inkColour: SignatureInkColour }
+  | { kind: "initials"; signatureAssetId: string; inkColour: SignatureInkColour }
   | { kind: "stamp"; content: StampContent }
   | { kind: "empty-signature-field"; fieldName: string; promptLabel: string; required: boolean };
 
@@ -38,6 +39,12 @@ export class PlacementNotFoundError extends PlacementError<"PLACEMENT_NOT_FOUND"
   constructor(id: string) { super("PlacementNotFoundError", "PLACEMENT_NOT_FOUND", `Placed item "${id}" was not found.`); }
 }
 
+export class DuplicatePlacementIdError extends PlacementError<"DUPLICATE_PLACEMENT_ID"> {
+  constructor(id: string) {
+    super("DuplicatePlacementIdError", "DUPLICATE_PLACEMENT_ID", `Placed item "${id}" already exists.`);
+  }
+}
+
 export class DuplicateFieldNameError extends PlacementError<"DUPLICATE_FIELD_NAME"> {
   constructor(fieldName: string, pageNumber: number) {
     super("DuplicateFieldNameError", "DUPLICATE_FIELD_NAME", `Signature field "${fieldName}" already exists on page ${pageNumber}.`);
@@ -59,7 +66,7 @@ function assertFinite(value: number, name: string): void {
   if (!Number.isFinite(value)) throw new RangeError(`Expected finite ${name}, received ${String(value)}.`);
 }
 
-function assertValidBox({ x, y, width, height }: NormalizedBox): void {
+function validateBox({ x, y, width, height }: NormalizedBox): NormalizedBox {
   if (![x, y, width, height].every(Number.isFinite)) {
     throw new InvalidPlacementBoxError("Placement box coordinates must be finite numbers.");
   }
@@ -69,6 +76,14 @@ function assertValidBox({ x, y, width, height }: NormalizedBox): void {
   if (x < 0 || y < 0 || x + width > 1 + boundsEpsilon || y + height > 1 + boundsEpsilon) {
     throw new InvalidPlacementBoxError("Placement box must stay within [0, 1] page bounds.");
   }
+  const clampedWidth = Math.min(width, 1);
+  const clampedHeight = Math.min(height, 1);
+  return {
+    x: x + clampedWidth > 1 ? 1 - clampedWidth : x,
+    y: y + clampedHeight > 1 ? 1 - clampedHeight : y,
+    width: clampedWidth,
+    height: clampedHeight,
+  };
 }
 
 function cloneItem(item: PlacedItem): PlacedItem {
@@ -103,7 +118,7 @@ export function createPlacementBoard(options: { totalPages: number; nextId: () =
   return {
     placeAcrossPages(placeOptions: { target: PageSelectionTarget; box: NormalizedBox; payload: PlacedItemPayload }): readonly PlacedItem[] {
       const pages = expandPageSelection({ target: placeOptions.target, totalPages });
-      assertValidBox(placeOptions.box);
+      const box = validateBox(placeOptions.box);
 
       if (placeOptions.payload.kind === "empty-signature-field") {
         for (const pageNumber of pages) {
@@ -113,11 +128,16 @@ export function createPlacementBoard(options: { totalPages: number; nextId: () =
         }
       }
 
-      return pages.map((pageNumber) => {
-        const item = cloneItem({ ...placeOptions.payload, id: nextId(), pageNumber, box: placeOptions.box });
-        items.set(item.id, item);
-        return cloneItem(item);
+      const seenIds = new Set<string>();
+      const pending = pages.map((pageNumber) => {
+        const id = nextId();
+        if (items.has(id) || seenIds.has(id)) throw new DuplicatePlacementIdError(id);
+        seenIds.add(id);
+        return cloneItem({ ...placeOptions.payload, id, pageNumber, box });
       });
+
+      for (const item of pending) items.set(item.id, item);
+      return pending.map(cloneItem);
     },
 
     move({ id, x, y }: { id: string; x: number; y: number }): PlacedItem {
@@ -157,7 +177,7 @@ export function createPlacementBoard(options: { totalPages: number; nextId: () =
       return cloneItem(item);
     },
 
-    setInkColour({ id, inkColour }: { id: string; inkColour: PlacementInkColour }): PlacedItem {
+    setInkColour({ id, inkColour }: { id: string; inkColour: SignatureInkColour }): PlacedItem {
       const item = requireItem(id);
       if (item.kind === "signature" || item.kind === "initials") {
         item.inkColour = inkColour;
@@ -187,11 +207,13 @@ export function createPlacementBoard(options: { totalPages: number; nextId: () =
         width: clipboard.box.width,
         height: clipboard.box.height,
       };
+      const id = nextId();
+      if (items.has(id)) throw new DuplicatePlacementIdError(id);
       const base = cloneItem(clipboard);
       const pasted: PlacedItem =
         base.kind === "empty-signature-field"
-          ? { ...base, id: nextId(), pageNumber: targetPageNumber, box, fieldName: nextFieldName(targetPageNumber, base.fieldName) }
-          : { ...base, id: nextId(), pageNumber: targetPageNumber, box };
+          ? { ...base, id, pageNumber: targetPageNumber, box, fieldName: nextFieldName(targetPageNumber, base.fieldName) }
+          : { ...base, id, pageNumber: targetPageNumber, box };
 
       items.set(pasted.id, pasted);
       return cloneItem(pasted);

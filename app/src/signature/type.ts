@@ -61,6 +61,10 @@ export class InvalidSignatureFontError extends Error {
   }
 }
 
+export function isBlankText(text: string): boolean {
+  return !/[^\p{White_Space}\p{Default_Ignorable_Code_Point}]/u.test(text);
+}
+
 export function buildTypedSignatureSpec(options: {
   text: string;
   inkColour: SignatureInkColour;
@@ -68,7 +72,7 @@ export function buildTypedSignatureSpec(options: {
   fontId?: string;
 }) {
   const { text, inkColour, fontId } = options;
-  if (!/[^\p{White_Space}\p{Default_Ignorable_Code_Point}]/u.test(text)) throw new EmptySignatureError();
+  if (isBlankText(text)) throw new EmptySignatureError();
 
   const script = options.script ?? detectSignatureScript(text);
   const font = handwritingFonts.find(candidate =>
