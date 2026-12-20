@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   InvalidPdfError, PdfIncorrectPasswordError, PdfLoadFailedError, PdfPasswordRequiredError, PdfTooLargeError,
 } from "./pdf-errors.ts";
@@ -35,7 +35,9 @@ function onePagePdf(encryptionDictionary?: string) {
   return encoder.encode(`${pdf}trailer\n<< /Size ${size} /Root 1 0 R ${encrypt} >>\nstartxref\n${start}\n%%EOF\n`);
 }
 
-test("valid PDF bytes open without detaching the caller's buffer and pages are one-based", async () => {
+test("valid PDF bytes open without detaching the caller's buffer and pages are one-based", async ({ onTestFinished }) => {
+  vi.useFakeTimers({ now: 0, toFake: ["Date"] });
+  onTestFinished(() => { vi.useRealTimers(); });
   const bytes = onePagePdf();
   const document = await openPdfDocument({ bytes, disableWorker: true });
   try {
@@ -45,6 +47,8 @@ test("valid PDF bytes open without detaching the caller's buffer and pages are o
     await expect(document.getPage(2)).rejects.toThrow(RangeError);
     const page = await document.getPage(1);
     expect(page.getViewport({ scale: 2 })).toMatchObject({ width: 200, height: 400 });
+    // Text extraction consults the clock to decide when to yield.
+    expect(vi.getMockedSystemTime()).toEqual(new Date(0));
     expect(await page.getTextItems()).toEqual([]);
     expect(await page.getAnnotations()).toEqual([]);
     expect(await document.getOutline()).toEqual([]);
@@ -52,6 +56,36 @@ test("valid PDF bytes open without detaching the caller's buffer and pages are o
     expect(hasPdfHeader(await document.saveBytes())).toBe(true);
   } finally {
     await document.destroy();
+  }
+});
+
+test("opening a Node Buffer leaves the caller's bytes intact", async () => {
+  const bytes = Buffer.from(onePagePdf());
+  const document = await openPdfDocument({ bytes });
+  try {
+    expect(document.pageCount).toBe(1);
+    expect(bytes).toEqual(Buffer.from(onePagePdf()));
+  } finally {
+    await document.destroy();
+  }
+});
+
+test("disabling a worker for one open never installs a main-thread handler for later opens", async () => {
+  const bytes = onePagePdf();
+  // Let Node cache its own worker before simulating a window.
+  const first = await openPdfDocument({ bytes });
+  await first.destroy();
+  vi.stubGlobal("window", {});
+  // Only importing the worker on the main thread can set this marker.
+  const workerUrl = vi.spyOn(URL.prototype, "href", "get")
+    .mockReturnValueOnce("data:text/javascript,window.workerLoaded = true");
+  try {
+    const document = await openPdfDocument({ bytes, disableWorker: true });
+    await document.destroy();
+    expect(window).not.toHaveProperty("workerLoaded");
+  } finally {
+    workerUrl.mockRestore();
+    vi.unstubAllGlobals();
   }
 });
 

@@ -29,13 +29,12 @@ export function createPasswordPromptController({ openDocument, maxAttempts = 5 }
     try {
       document = await openDocument(options);
     } catch (error) {
-      const expectedError = options.password === undefined ? PdfPasswordRequiredError : PdfIncorrectPasswordError;
-      if (!(error instanceof expectedError)) {
+      const incorrect = options.password !== undefined && error instanceof PdfIncorrectPasswordError;
+      if (!incorrect && !(error instanceof PdfPasswordRequiredError)) {
         if (state === submitting) transition({ status: "idle" });
         throw error;
       }
       if (state !== submitting) return { status: "cancelled" };
-      const incorrect = error instanceof PdfIncorrectPasswordError;
       if (incorrect) attemptCount++;
       let lastErrorMessage = incorrect ? error.userMessage : null;
       if (attemptCount >= maxAttempts) lastErrorMessage = "Too many attempts. Reopen the PDF to try again.";

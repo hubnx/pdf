@@ -42,6 +42,18 @@ test("an empty password costs no attempt and password retries leave no secret in
   expect(await prompt.submitPassword("right-secret")).toEqual({ status: "unlocked", document });
 });
 
+test("another password request keeps the PDF and the previous attempt count", async () => {
+  const { prompt, openDocument } = protectedPdf({ maxAttempts: 2 });
+  await prompt.open(bytes);
+  await prompt.submitPassword("wrong");
+  openDocument.mockRejectedValueOnce(new PdfPasswordRequiredError());
+  expect(await prompt.submitPassword("retry")).toEqual({
+    status: "prompting", attemptCount: 1, lastErrorMessage: null,
+  });
+  expect(await prompt.submitPassword("right-secret")).toEqual({ status: "unlocked", document });
+  expect(openDocument).toHaveBeenLastCalledWith({ bytes, password: "right-secret" });
+});
+
 test.each([{}, { maxAttempts: 1 }])("lockout and cancellation require reopening (%j)", async options => {
   const { prompt, openDocument } = protectedPdf(options);
   const limit = options.maxAttempts ?? 5;

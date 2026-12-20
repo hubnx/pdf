@@ -116,11 +116,12 @@ function wrapDocument(pdf: PDFDocumentProxy): LoadedPdfDocument {
 }
 
 export async function openPdfDocument({
-  bytes, password, maxBytes = DEFAULT_MAX_PDF_BYTES, disableWorker,
+  bytes, password, maxBytes = DEFAULT_MAX_PDF_BYTES,
 }: {
   bytes: Uint8Array;
   password?: string;
   maxBytes?: number;
+  /** Ignored. Node tests already run without workers, and disabling them in a browser affects later opens. */
   disableWorker?: boolean;
 }): Promise<LoadedPdfDocument> {
   if (bytes.byteLength > maxBytes) throw new PdfTooLargeError();
@@ -130,10 +131,8 @@ export async function openPdfDocument({
   try {
     if (typeof window !== "undefined") {
       GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/legacy/build/pdf.worker.mjs", import.meta.url).href;
-      // Loading the worker here selects main-thread parsing for the lifetime of this window.
-      if (disableWorker) await import(GlobalWorkerOptions.workerSrc);
     }
-    const options = { data: bytes.slice(), password, isEvalSupported: false, useSystemFonts: true };
+    const options = { data: new Uint8Array(bytes), password, isEvalSupported: false, useSystemFonts: true };
     task = getDocument(options);
     return wrapDocument(await task.promise);
   } catch (error) {
