@@ -121,16 +121,19 @@ export function rasterizeDrawnSignature({ strokes, paddingPixels = 8, scale = 1 
     throw new RangeError("Signature scale must be positive and padding cannot be negative.");
   }
 
+  const minimumRadius = 0.5 / scale;
   let left = Infinity;
   let top = Infinity;
   let right = -Infinity;
   let bottom = -Infinity;
   const paths = strokes.map(({ points, baseWidthPixels, inkColour }) => {
     const path = points.map(({ x, y, pressure }) => {
-      const radius = computeStrokeWidth({ baseWidthPixels, pressure }) / 2;
-      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(radius) || radius <= 0) {
+      const rawRadius = computeStrokeWidth({ baseWidthPixels, pressure }) / 2;
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(rawRadius) || rawRadius <= 0) {
         throw new RangeError("Signature points need finite coordinates and a positive width.");
       }
+      // Keep every stroke at least one export pixel wide so thin strokes never vanish.
+      const radius = Math.max(rawRadius, minimumRadius);
       left = Math.min(left, x - radius);
       top = Math.min(top, y - radius);
       right = Math.max(right, x + radius);

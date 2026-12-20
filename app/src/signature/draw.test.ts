@@ -97,3 +97,30 @@ test("adding a sample along a line cannot darken its edge over another ink colou
   const [start, end] = [point(-4, 3), point(16, 3)];
   expect(render([start, point(6, 3), end])).toEqual(render([start, end]));
 });
+
+test("every stroke keeps a minimum drawn width of one pixel at the export scale", () => {
+  const tap = rasterizeDrawnSignature({
+    strokes: [{ points: [point(0, 0, 0.1)], inkColour: "black", baseWidthPixels: 1 }],
+    scale: 0.25,
+  });
+  expect([tap.width, tap.height]).toEqual([5, 5]);
+  const centre = (2 * tap.width + 2) * 4;
+  expect([...tap.pixels.slice(centre, centre + 4)]).toEqual([17, 17, 17, 255]);
+
+  const cornerTap = rasterizeDrawnSignature({
+    strokes: [
+      { points: [point(0, 0, 0.1)], inkColour: "black", baseWidthPixels: 1 },
+      { points: [point(2, 2, 0.1)], inkColour: "black", baseWidthPixels: 1 },
+    ],
+    paddingPixels: 0,
+    scale: 0.25,
+  });
+  expect([cornerTap.width, cornerTap.height]).toEqual([2, 2]);
+  expect(cornerTap.pixels[3]).toBe(255);
+  expect(cornerTap.pixels[(cornerTap.width + 1) * 4 + 3]).toBeGreaterThan(0);
+
+  expect(() => rasterizeDrawnSignature({
+    strokes: [{ points: [point(0, 0, 0.1)], inkColour: "black", baseWidthPixels: 0 }],
+    scale: 0.25,
+  })).toThrow(RangeError);
+});
