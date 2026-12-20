@@ -2,10 +2,10 @@ import type { DocumentVerificationResult, SignatureCheckEntry } from "./types.ts
 
 export type ReportSeverity = "valid" | "warning" | "invalid";
 export interface ReportStatusBadge {
-  severity: ReportSeverity;
-  colourToken: "report-valid" | "report-warning" | "report-invalid";
-  wordLabel: "Valid" | "Check details" | "Invalid";
-  iconName: "check-circle" | "alert-triangle" | "x-circle";
+  readonly severity: ReportSeverity;
+  readonly colourToken: "report-valid" | "report-warning" | "report-invalid";
+  readonly wordLabel: "Valid" | "Check details" | "Invalid";
+  readonly iconName: "check-circle" | "alert-triangle" | "x-circle";
 }
 
 export interface SignatureReportSummary {
@@ -43,9 +43,15 @@ export const reportWords = {
 
 const words = reportWords;
 const badges = {
-  valid: { severity: "valid", colourToken: "report-valid", wordLabel: words.validLabel, iconName: "check-circle" },
-  warning: { severity: "warning", colourToken: "report-warning", wordLabel: words.warningLabel, iconName: "alert-triangle" },
-  invalid: { severity: "invalid", colourToken: "report-invalid", wordLabel: words.invalidLabel, iconName: "x-circle" },
+  valid: Object.freeze({
+    severity: "valid", colourToken: "report-valid", wordLabel: words.validLabel, iconName: "check-circle",
+  }),
+  warning: Object.freeze({
+    severity: "warning", colourToken: "report-warning", wordLabel: words.warningLabel, iconName: "alert-triangle",
+  }),
+  invalid: Object.freeze({
+    severity: "invalid", colourToken: "report-invalid", wordLabel: words.invalidLabel, iconName: "x-circle",
+  }),
 } as const satisfies Record<ReportSeverity, ReportStatusBadge>;
 
 const date = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "long", timeZone: "UTC" });
@@ -57,7 +63,8 @@ export function isCertificateTrusted({ trust }: SignatureCheckEntry) {
 
 function summarizeEntry(entry: SignatureCheckEntry) {
   const { fieldName, signerName, signedAtIso, integrity, trust, validity, legalLevel, timestampWarning } = entry;
-  const time = signedAtIso === null ? words.unknownTime : date.format(new Date(signedAtIso));
+  const signedAt = signedAtIso === null ? NaN : Date.parse(signedAtIso);
+  const time = Number.isNaN(signedAt) ? words.unknownTime : date.format(signedAt);
   const level = legalLevel === "unknown" ? words.unknownLevel : legalLevel;
   const headline = `${signerName} ${words.signed} (${time}, ${level}).`;
   const trusted = isCertificateTrusted(entry);
@@ -66,7 +73,7 @@ function summarizeEntry(entry: SignatureCheckEntry) {
   const issues: string[] = [];
   if (validity !== "valid") issues.push(words[validity]);
   if (!entry.hasVerifiedTimestamp) issues.push(words.noTimestamp);
-  if (timestampWarning !== undefined) issues.push(timestampWarning || words.timestampWarning);
+  if (timestampWarning !== undefined) issues.push(timestampWarning.trim() || words.timestampWarning);
   const details = [words[integrity], trustLine, ...issues];
   const reasons: string[] = [];
   if (integrity !== "unchanged") reasons.push(words[integrity]);

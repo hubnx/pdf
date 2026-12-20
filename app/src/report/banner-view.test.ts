@@ -32,6 +32,15 @@ it("the status has a word, icon and plain line with accessible signature details
   expect(disclosure.getAttribute("aria-expanded")).toBe("false");
 });
 
+it("an unreadable signing date keeps the red revocation banner visible", () => {
+  const container = document.createElement("div");
+  const revoked = { ...signer, validity: "revoked", signedAtIso: "unreadable" } as const;
+  renderReportBanner({ container, result: { ...result, signatures: [revoked] } });
+  const status = container.querySelector('[role="status"]')!;
+  expect(status.getAttribute("data-colour-token")).toBe("report-invalid");
+  expect(status.textContent).toMatch(/Invalid.*signing time unknown.*revoked/);
+});
+
 it.each([
   ["now", "Check at signing time", "signing-time"],
   ["signing-time", "Check as of today", "now"],

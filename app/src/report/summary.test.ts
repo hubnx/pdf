@@ -39,6 +39,7 @@ it.each([
   [{ integrity: "allowed-changes-only" }, /allowed changes/i],
   [{ timestampWarning: "Clock mismatch" }, /Clock mismatch/],
   [{ timestampWarning: "" }, /timestamp warning/i],
+  [{ timestampWarning: "   " }, /timestamp warning/i],
   [{ hasVerifiedTimestamp: false }, /no verified timestamp/i],
 ] as const)("%j gives an amber warning with the reason", (change, reason) => {
   const { badge, firstLine, reasons } = report(clean, { ...clean, ...change });
@@ -56,4 +57,13 @@ it("all badges use report colours, never the accent", () => {
   const { badge, entries } = report(clean, { ...clean, validity: "expired" }, { ...clean, validity: "revoked" });
   expect(badge.colourToken).toBe("report-invalid");
   expect(entries.map(entry => entry.badge.colourToken)).toEqual(["report-valid", "report-warning", "report-invalid"]);
+});
+
+it.each([
+  ["valid", "valid"], ["expired", "warning"], ["revoked", "invalid"],
+] as const)("a caller cannot change the %s certificate's badge for later reports", (validity, severity) => {
+  const signature = { ...clean, validity };
+  const { badge } = report(signature);
+  expect(Reflect.set(badge, "severity", severity === "valid" ? "invalid" : "valid")).toBe(false);
+  expect(report(signature).badge.severity).toBe(severity);
 });
