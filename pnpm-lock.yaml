@@ -172,6 +172,9 @@ importers:
 
   app:
     dependencies:
+      compare-versions:
+        specifier: ^6.1.1
+        version: 6.1.1
       fflate:
         specifier: ^0.8.4
         version: 0.8.4
@@ -693,6 +696,9 @@ packages:
   chai@6.3.0:
     resolution: {integrity: sha512-XWAtwJ6OHO+tj0EKCs0Y2UamnyOxseZWltU4x2U2wh8g4AigdjwvtUjvLP2tqkA/avxHEtzxNaqGq/YGNwckKg==}
     engines: {node: '>=18'}
+
+  compare-versions@6.1.1:
+    resolution: {integrity: sha512-4hm4VPpIecmlg59CHXnRDnqGplJFrbLG4aFEl5vl6cK1u76ws3LLvX7ikFnTDl5vo39sjWD6AaDPYodJp/NNHg==}
 
   detect-libc@2.1.2:
     resolution: {integrity: sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==}
@@ -1329,6 +1335,8 @@ snapshots:
   bytestreamjs@3.0.0: {}
 
   chai@6.3.0: {}
+
+  compare-versions@6.1.1: {}
 
   detect-libc@2.1.2: {}
 
