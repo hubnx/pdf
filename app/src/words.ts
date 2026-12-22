@@ -47,6 +47,21 @@ export const words = Object.freeze({
       open: "Open link",
     }),
   }),
+  fillAndSign: Object.freeze({
+    heading: "Add to the page",
+    undo: "Undo",
+    redo: "Redo",
+    hint: "Choose one, then click the page where it goes.",
+    placing: (tool: string) => `Click the page where the ${tool.toLowerCase()} goes. Click ${tool} again or press Escape to stop.`,
+    tools: Object.freeze({
+      text: "Text", date: "Date", tick: "Check mark", cross: "Cross", dot: "Dot", circle: "Circle", rectangle: "Rectangle", line: "Line",
+    }),
+    colour: "Color",
+    colours: Object.freeze({ black: "Black", blue: "Blue", red: "Red" }),
+    textSize: "Text size",
+    points: (size: number) => `${size} pt`,
+    dateStyle: "Date style",
+  }),
   document: Object.freeze({ backToStart: "Start", viewportLabel: "Document", sidePanelLabel: "Tools" }),
   tabs: Object.freeze({
     fillAndSign: "Fill & sign",

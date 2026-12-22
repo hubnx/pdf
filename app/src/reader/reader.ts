@@ -1,6 +1,7 @@
 import "./reader.css";
 import { PdfPasswordRequiredError, PdfTooLargeError } from "../document/pdf-errors.ts";
 import { DEFAULT_MAX_PDF_BYTES, openPdfDocument, type LoadedPdfDocument } from "../document/pdf-loader.ts";
+import { makeFillAndSign } from "../fill-sign/panel.ts";
 import { startDownload } from "../local-download/download.ts";
 import { elementMaker } from "../shell/element.ts";
 import { showPages, type PageView } from "../viewer/page-view.ts";
@@ -22,7 +23,12 @@ function messageFor(error: unknown): string {
 }
 
 /** Opens one PDF at a time into the container. Its bytes and pages never leave this window. */
-export function createReader({ container }: { container: HTMLElement }): Reader {
+export function createReader({ container, fillAndSign, now }: {
+  container: HTMLElement;
+  /** Where the tools that add to the pages go. */
+  fillAndSign: HTMLElement;
+  now: () => Date;
+}): Reader {
   const { ownerDocument } = container;
   const element = elementMaker(ownerDocument);
   let closeCurrent = () => {};
@@ -31,6 +37,7 @@ export function createReader({ container }: { container: HTMLElement }): Reader 
     closeCurrent();
     closeCurrent = () => {};
     container.replaceChildren();
+    fillAndSign.replaceChildren();
   }
 
   /** Answers null when the person cancels at the password, or the PDF was closed meanwhile. */
@@ -73,11 +80,14 @@ export function createReader({ container }: { container: HTMLElement }): Reader 
         showProblem(damaged === null ? words.reader.downloadFailed : words.reader.damagedPage(damaged));
       }
     }
+    const tools = makeFillAndSign({ ownerDocument, getMarks: () => view.marks, now });
     container.replaceChildren(toolbar, problem, pages);
     view = showPages({
-      container: pages, document, label: words.reader.pages, onChange: showState, onMarksChange: () => {},
+      container: pages, document, label: words.reader.pages, onChange: showState, onMarksChange: tools.show,
       onExternalLink: (url) => askBeforeOpeningLink({ ownerDocument, url }),
     });
+    tools.show(view.marks.getState());
+    fillAndSign.replaceChildren(tools.panel);
     closeCurrent = () => {
       view.destroy();
       document.destroy().catch(() => { console.error("pdf.close_failed"); });

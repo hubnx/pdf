@@ -213,6 +213,11 @@ test("Rule: marks can be pasted into a PDF that was just opened, also while its 
   const first = await openWithMarks();
   const before = first.copies();
   first.close();
+  // Before pdf.js is ready for marks at all.
+  const opening = await openPages(undefined, () => paste(before));
+  await opening.draw();
+  await vi.waitFor(() => expect(opening.saved()).toHaveLength(3));
+  opening.close();
   const { marks, manager, draw, saved, viewer, eventBus } = await openPages();
   await draw();
   paste(before);

@@ -1,9 +1,9 @@
 // What a person adds to the pages: ink, shapes and text, through pdf.js's own mark editors (mark-editors.ts).
-import { AnnotationEditorType, type AnnotationEditorUIManager } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { AnnotationEditorParamsType, AnnotationEditorType, type AnnotationEditorUIManager } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { EventBus, PDFViewer } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 import { takesWords } from "../keys/takes-words.ts";
 import "./marks.css";
-import { adaptEditors, isForMarks, toRgb, type MarkCopy, type MarkLayer } from "./mark-editors.ts";
+import { adaptEditors, isForMarks, isOnMark, toRgb, type MarkCopy, type MarkEditor, type MarkLayer } from "./mark-editors.ts";
 import { keepHistory, type MarkHistory } from "./mark-history.ts";
 import { copyMarks, pasteMarks, readCopies } from "./pasted-marks.ts";
 import { placeShape, type ShapeName } from "./shapes.ts";
@@ -15,7 +15,8 @@ export interface Ink { edges: readonly Float32Array[]; width: number; height: nu
 export type NewMark =
   | { kind: "ink"; ink: Ink; height: number; colour: string; description: string }
   | { kind: "shape"; shape: ShapeName; colour: string }
-  | { kind: "text"; size: number; colour: string };
+  /** `words` are typed for the person, as a date is. */
+  | { kind: "text"; size: number; colour: string; words?: string };
 
 export interface MarksState { tool: NewMark | null; canUndo: boolean; canRedo: boolean }
 
@@ -23,8 +24,10 @@ export interface Marks {
   getState(): MarksState;
   /** Each click on a page then adds this mark there, until another tool, Escape or null. */
   setTool(tool: NewMark | null): Promise<void>;
-  /** The keyboard's way: adds the mark in the middle of what's on screen of the page, ready for the arrow keys. */
+  /** The keyboard's way: adds the mark in the middle of what's on screen of the page, ready for the arrow keys. Text to type stays the tool. */
   addInView(mark: NewMark): Promise<void>;
+  /** Changes the marks selected on the pages, if any, as one step to undo. */
+  restyleSelected(style: { colour?: string; textSize?: number }): void;
   undo(): Promise<void>;
   redo(): Promise<void>;
 }
@@ -59,6 +62,8 @@ export function createMarks({ viewer, eventBus, scroller, signal, onChange }: {
     manager = uiManager;
     adaptEditors(uiManager, { onTextClick: (layer, event) => { if (state.tool?.kind === "text") void placeTool(layer, event); } });
     history = keepHistory({ manager: uiManager, viewer, scroller, signal, layerOnScreen, onChange: update });
+    // The person can have chosen a tool while the PDF was still opening.
+    if (mode !== AnnotationEditorType.NONE) viewer.annotationEditorMode = { mode };
   }, { signal });
 
   // The mode pdf.js is in or on its way to. It takes a moment to change.
@@ -69,15 +74,25 @@ export function createMarks({ viewer, eventBus, scroller, signal, onChange }: {
     if (mode === wanted) return changed;
     mode = wanted;
     changed = new Promise((resolve) => eventBus.on("annotationeditormodechanged", resolve, { once: true, signal }));
-    viewer.annotationEditorMode = { mode };
+    if (manager) viewer.annotationEditorMode = { mode };
     return changed;
   }
 
-  /** Adds the mark round a place on a page. Text gets an empty box to type in, which starts where the person clicked. */
+  /** Adds the mark round a place on a page. Text starts where the person clicked; without words it gets an empty box to type in. */
   async function add({ mark, layer, place: { x, y }, isClick }: { mark: NewMark; layer: MarkLayer; place: PagePlace; isClick: boolean }): Promise<void> {
     const { viewport: { rotation, rawDims: { pageWidth, pageHeight, pageX, pageY } }, scale } = layer;
     const point = { offsetX: x * pageWidth * scale, offsetY: y * pageHeight * scale };
-    if (mark.kind === "text") { layer.createAndAddNewEditor(point, !isClick, { color: mark.colour, fontSize: mark.size }); return; }
+    if (mark.kind === "text") {
+      const box = layer.createAndAddNewEditor(point, !isClick, { color: mark.colour, fontSize: mark.size });
+      if (!mark.words) return;
+      box.editorDiv!.textContent = mark.words;
+      box.commit();
+      if (isClick) return;
+      // There is nothing left to type, so the tool is put away. That unselects every mark.
+      await setTool(null);
+      select(box);
+      return;
+    }
     if (mark.kind === "ink") {
       const { ink: { edges, width, height }, description } = mark;
       const [pageAcross, pageDown] = rotation % 180 === 0 ? [pageWidth, pageHeight] : [pageHeight, pageWidth];
@@ -97,8 +112,13 @@ export function createMarks({ viewer, eventBus, scroller, signal, onChange }: {
     const editor = await layer.deserialize({ annotationType: AnnotationEditorType.INK, color: toRgb(mark.colour), thickness, opacity: 1, rect, rotation, paths: { points } });
     if (!editor || signal.aborted) return;
     layer.addOrRebuild(editor);
-    manager?.setSelected(editor as unknown as Parameters<AnnotationEditorUIManager["setSelected"]>[0]);
-    editor.div.focus();
+    select(editor);
+  }
+
+  /** Ready for the arrow keys. */
+  function select(mark: MarkEditor): void {
+    manager?.setSelected(mark as unknown as Parameters<AnnotationEditorUIManager["setSelected"]>[0]);
+    mark.div.focus();
   }
 
   // A mark on its way to a page is given up when the person chooses again or presses Escape.
@@ -153,9 +173,12 @@ export function createMarks({ viewer, eventBus, scroller, signal, onChange }: {
     };
   }
 
+  // A mark that is dragged and let go beside itself gives its page a click, which isn't one for the tool.
+  let isFromMark = false;
+  scroller.addEventListener("pointerdown", ({ target }) => { isFromMark = isOnMark(target); }, { capture: true, signal });
   scroller.addEventListener("click", (event) => {
     // A click on a mark selects it.
-    if (!(event.target instanceof HTMLElement) || !event.target.classList.contains("annotationEditorLayer")) return;
+    if (isFromMark || !(event.target instanceof HTMLElement) || !event.target.classList.contains("annotationEditorLayer")) return;
     // In text mode pdf.js says where a box opens. It opens none for the click that ends the typing in another.
     if (state.tool?.kind === "text" && manager?.getMode() === AnnotationEditorType.FREETEXT) return;
     const layer: MarkLayer | undefined = manager?.getLayer(Number(event.target.closest<HTMLElement>(".page")?.dataset.pageNumber) - 1);
@@ -204,6 +227,12 @@ export function createMarks({ viewer, eventBus, scroller, signal, onChange }: {
       if (mark.kind !== "text") await setMode(AnnotationEditorType.SIGNATURE);
       const layer = await layerOnScreen();
       if (layer && choice === choices) await add({ mark, layer, place: placeOn(layer, middleOf(layer)), isClick: false });
+    },
+    restyleSelected({ colour, textSize }) {
+      const { FREETEXT_COLOR, FREETEXT_SIZE, INK_COLOR } = AnnotationEditorParamsType;
+      // With nothing selected pdf.js would take it for the look of every later mark.
+      if (!manager?.hasSelection) return;
+      for (const [type, value] of [[FREETEXT_COLOR, colour], [INK_COLOR, colour], [FREETEXT_SIZE, textSize]] as const) if (value !== undefined) manager.updateParams(type, value);
     },
     undo: async () => history?.undo(),
     redo: async () => history?.redo(),

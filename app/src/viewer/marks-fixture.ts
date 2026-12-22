@@ -2,7 +2,7 @@
 import { AnnotationEditorLayer, AnnotationEditorUIManager, AnnotationLayer, DrawLayer, getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { EventBus } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 import { onTestFinished, vi } from "vitest";
-import { createMarks, type NewMark } from "./marks.ts";
+import { createMarks, type Marks, type NewMark } from "./marks.ts";
 
 /** Two empty pages of 200 by 400 points, whose corner isn't at zero. */
 function twoPages(more = ""): Uint8Array {
@@ -46,8 +46,8 @@ export function measureLetters(): void {
 // pdf.js reads the space round typed text from its style sheet, which isn't here.
 document.documentElement.style.setProperty("--freetext-padding", "0px");
 
-/** pdf.js's real editors and pages, with a stand-in for its viewer, which needs a browser that lays pages out. */
-export async function openPages(more?: string) {
+/** pdf.js's real editors and pages, with a stand-in for its viewer, which needs a browser that lays pages out. `whileOpening` runs before pdf.js has its editors. */
+export async function openPages(more?: string, whileOpening?: (marks: Marks) => void) {
   const listeners = new AbortController();
   const task = getDocument({ data: twoPages(more), verbosity: 0 });
   onTestFinished(() => { listeners.abort(); return task.destroy(); });
@@ -58,6 +58,7 @@ export async function openPages(more?: string) {
   // The window shows the lower left quarter of a page.
   scroller.getBoundingClientRect = () => new DOMRect(0, 0, 100, 200);
   let wanted = 0;
+  let isOpen = false;
   const viewer = {
     pdfDocument: pdf,
     currentPageNumber: 1,
@@ -65,6 +66,7 @@ export async function openPages(more?: string) {
     drawn: Promise.resolve(),
     /** The viewer, too, gives up a change of mode for the next one. */
     set annotationEditorMode({ mode }: { mode: number }) {
+      if (!isOpen) throw new Error("The AnnotationEditor is not enabled.");
       wanted = mode;
       void this.drawn.then(async () => {
         if (mode !== wanted) return;
@@ -77,6 +79,8 @@ export async function openPages(more?: string) {
   const marks = createMarks({ viewer: viewer as never, eventBus, scroller, signal: listeners.signal, onChange });
   const manager = new AnnotationEditorUIManager(scroller, scroller, null, null, null, null, eventBus, pdf, null, null, false, false, false, null, null, false, false);
   onTestFinished(() => manager.destroy());
+  whileOpening?.(marks);
+  isOpen = true;
   eventBus.dispatch("annotationeditoruimanager", { uiManager: manager });
   // Two of pdf.js's own pixels to a point.
   eventBus.dispatch("scalechanging", { scale: 1.5 });

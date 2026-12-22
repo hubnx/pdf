@@ -35,7 +35,7 @@ function fakeView() {
     goToPage: vi.fn((page: number) => { state.currentPage = page; report(state); }),
     setZoom: vi.fn((zoom: unknown) => { if (typeof zoom === "number") state.zoom = zoom; report(state); }),
     focus: vi.fn(),
-    marks: { getState: () => ({ tool: null, canUndo: false, canRedo: false }), setTool: vi.fn(), addInView: vi.fn(), undo: vi.fn(), redo: vi.fn() },
+    marks: { getState: () => ({ tool: null, canUndo: false, canRedo: false }), setTool: vi.fn(), addInView: vi.fn(), restyleSelected: vi.fn(), undo: vi.fn(), redo: vi.fn() },
     destroy: vi.fn(),
   };
   vi.mocked(showPages).mockImplementation(({ onChange }) => { report = onChange; onChange(state); return view; });
@@ -43,10 +43,13 @@ function fakeView() {
 }
 
 let container: HTMLElement;
+let fillAndSign: HTMLElement;
 beforeEach(() => {
   container = document.createElement("main");
-  document.body.append(container);
+  fillAndSign = document.createElement("section");
+  document.body.append(container, fillAndSign);
 });
+const makeReader = () => createReader({ container, fillAndSign, now: () => new Date(2026, 11, 21) });
 afterEach(() => {
   document.body.replaceChildren();
   vi.resetAllMocks();
@@ -58,7 +61,7 @@ const downloadButton = () => [...container.querySelectorAll("button")].find((ite
 test("Rule: an opened PDF shows its pages with working page and zoom controls", async () => {
   const view = fakeView();
   vi.mocked(openPdfDocument).mockResolvedValue(fakeDocument());
-  const reader = createReader({ container });
+  const reader = makeReader();
 
   expect(await reader.open(pdfFile())).toEqual({ status: "open" });
   expect(view.focus).toHaveBeenCalledTimes(1);
@@ -97,14 +100,16 @@ test("Rule: closing destroys the pages and the document once, and leaves nothing
   const view = fakeView();
   const pdf = fakeDocument();
   vi.mocked(openPdfDocument).mockResolvedValue(pdf);
-  const reader = createReader({ container });
+  const reader = makeReader();
   await reader.open(pdfFile());
+  expect(fillAndSign.textContent).toContain(words.fillAndSign.tools.tick);
 
   reader.close();
   reader.close();
   expect(view.destroy).toHaveBeenCalledTimes(1);
   expect(pdf.destroy).toHaveBeenCalledTimes(1);
   expect(container.childElementCount).toBe(0);
+  expect(fillAndSign.childElementCount).toBe(0);
 });
 
 test("Rule: a PDF that finishes loading after another was opened, or after closing, never appears", async () => {
@@ -115,7 +120,7 @@ test("Rule: a PDF that finishes loading after another was opened, or after closi
   vi.mocked(openPdfDocument)
     .mockImplementationOnce(() => new Promise((resolve) => { finishSlow = resolve; }))
     .mockResolvedValueOnce(quick);
-  const reader = createReader({ container });
+  const reader = makeReader();
 
   const first = reader.open(pdfFile("slow.pdf"));
   await vi.waitFor(() => expect(openPdfDocument).toHaveBeenCalledTimes(1), { timeout: 10_000 });
@@ -135,7 +140,7 @@ test("Rule: a locked PDF asks for its password, and cancelling opens nothing and
     if (password === undefined) throw new PdfPasswordRequiredError();
     return unlocked;
   });
-  const reader = createReader({ container });
+  const reader = makeReader();
   const dialog = () => vi.waitFor(() => {
     const found = document.querySelector("dialog");
     expect(found).not.toBeNull();
@@ -163,7 +168,7 @@ test("Rule: a locked PDF asks for its password, and cancelling opens nothing and
 });
 
 test("Rule: a file that can't be opened says why in plain words, and one too large is never read", async () => {
-  const reader = createReader({ container });
+  const reader = makeReader();
   vi.mocked(openPdfDocument).mockRejectedValueOnce(new InvalidPdfError());
   expect(await reader.open(pdfFile())).toEqual({ status: "failed", message: "This file is empty or isn't a PDF." });
 
@@ -182,7 +187,7 @@ test("Rule: a PDF whose pages can't be shown is closed again, and says so", asyn
   const pdf = fakeDocument();
   vi.mocked(openPdfDocument).mockResolvedValue(pdf);
   vi.mocked(showPages).mockImplementation(() => { throw new Error("internal detail"); });
-  const reader = createReader({ container });
+  const reader = makeReader();
   expect(await reader.open(pdfFile())).toEqual({ status: "failed", message: words.reader.openFailed });
   expect(pdf.destroy).toHaveBeenCalledTimes(1);
   expect(container.childElementCount).toBe(0);
@@ -193,7 +198,7 @@ test("Rule: Download hands over the filled copy under its own name, and a failur
   const pdf = fakeDocument();
   vi.mocked(openPdfDocument).mockResolvedValue(pdf);
   vi.spyOn(console, "error").mockImplementation(() => {});
-  const reader = createReader({ container });
+  const reader = makeReader();
   await reader.open(pdfFile("Lease 2027.PDF"));
 
   downloadButton().click();
@@ -219,7 +224,7 @@ test("Rule: a PDF with a damaged page says at once that no copy can be made of i
   pdf.saveBytes.mockRejectedValue(new Error("damaged"));
   vi.mocked(openPdfDocument).mockResolvedValue(pdf);
   vi.spyOn(console, "error").mockImplementation(() => {});
-  await createReader({ container }).open(pdfFile());
+  await makeReader().open(pdfFile());
   const problem = container.querySelector<HTMLElement>('[role="alert"]')!;
   const says = () => vi.waitFor(() => expect([problem.hidden, problem.textContent]).toEqual([false, words.reader.damagedPage(2)]));
   await says();

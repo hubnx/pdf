@@ -1,5 +1,5 @@
 // pdf.js's mark editors as this app uses them: the parts its own types leave loose, and what a reader would expect of them.
-import { AnnotationEditorUIManager, AnnotationLayer } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { AnnotationEditorParamsType, AnnotationEditorUIManager, AnnotationLayer } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { PDFPageView } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 import { parseHexColour } from "../theme/contrast.ts";
 import { sizeFlatInk } from "./flat-ink.ts";
@@ -33,6 +33,9 @@ export interface MarkEditor {
   width: number;
   height: number;
   getPDFRect(): number[];
+  /** The box a person types in; only text marks have one. */
+  editorDiv?: HTMLElement;
+  commit(): void;
   /** Null for a text box without words. */
   serialize(isForCopying: true): MarkCopy | null;
   setParent(parent: null): void;
@@ -78,9 +81,11 @@ export const isForMarks = (manager: AnnotationEditorUIManager | undefined, targe
 /** With the keyboard on one of several selected marks, pdf.js would unselect the others. So their page has it. */
 export function focusMarks(marks: readonly MarkEditor[]): void { (marks.length > 1 ? marks[0]!.parent : marks[0])?.div.focus(); }
 
-/** pdf.js saves and copies every signature in black. Its other marks keep their colour; this makes signatures do so. */
-function keepSignatureColours(signature: MarkType["prototype"]): void {
+/** pdf.js makes, saves and copies every signature in black. This gives signatures a colour, as its other marks have. */
+function colourSignatures(type: MarkType): void {
+  const signature = type.prototype;
   const { createDrawingOptions, serialize } = signature;
+  Object.defineProperty(type, "typesMap", { value: new Map([[AnnotationEditorParamsType.INK_COLOR, "fill"]]) });
   Object.assign(signature, {
     createDrawingOptions(this: MarkType["prototype"], data: { color?: readonly number[] }) {
       createDrawingOptions.call(this, data);
@@ -213,7 +218,7 @@ const changed = new WeakSet<MarkType>();
 function changeType(type: MarkType): void {
   if (changed.has(type)) return;
   changed.add(type);
-  if (type._type === "signature") keepSignatureColours(type.prototype);
+  if (type._type === "signature") colourSignatures(type);
   if (type._type === "ink") sizeFlatInk(type.prototype);
   if (type._type === "freetext") {
     measureWords(type.prototype);

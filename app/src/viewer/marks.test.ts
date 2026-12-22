@@ -3,6 +3,7 @@ import { AnnotationEditorLayer, AnnotationEditorType } from "pdfjs-dist/legacy/b
 import { EventBus, PDFPageView } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 import { expect, test, vi } from "vitest";
 import { measureLetters, middleOf, openPages, press, settled, signature, text, tick } from "./marks-fixture.ts";
+import type { NewMark } from "./marks.ts";
 import { shapeNames } from "./shapes.ts";
 
 test("Rule: from the keyboard every shape goes to the middle of what's on screen of the page", async () => {
@@ -320,6 +321,17 @@ test("Rule: a copy or a cut is about the marks while they have the keyboard, whe
   expect(isTaken("copy", document.body)).toBe(false);
 });
 
+test("Rule: a tool or a mark chosen while the PDF is still opening works once it's open", async () => {
+  for (const mark of [tick, signature, text]) for (const isClick of [true, false]) {
+    const { manager, draw, close } = await openPages(undefined, (marks) => { void (isClick ? marks.setTool(mark) : marks.addInView(mark)); });
+    const { div } = await draw();
+    if (isClick) clickOn(div);
+    await settled();
+    expect([...manager.getEditors(0)], `${mark.kind} ${isClick}`).toHaveLength(1);
+    close();
+  }
+});
+
 test("Rule: only a mark's own keys are for pdf.js, and Escape from anywhere; the rest of the window keeps them", async () => {
   const { marks, manager, draw, saved } = await openPages();
   await draw();
@@ -366,4 +378,82 @@ test("Rule: a signature keeps its shape and the size it was given, however low, 
   }
   // The page is 200 points across.
   expect(await placed("", oval(400, 100), 80)).toEqual([180, 45]);
+});
+
+test("Rule: a date is written for the person, as one step to undo, and from the keyboard it's ready for the arrow keys", async () => {
+  const { marks, manager, draw, undoSteps } = await openPages();
+  const { div } = await draw();
+  measureLetters();
+  const date: NewMark = { kind: "text", size: 12, colour: "#000000", words: "12/22/2026" };
+  await marks.addInView(date);
+  const [placed] = manager.getEditors(0);
+  expect(placed.editorDiv.textContent).toBe("12/22/2026");
+  expect(marks.getState().tool).toBeNull();
+  expect([placed.isSelected, placed.div.contains(document.activeElement)]).toEqual([true, true]);
+
+  await marks.setTool(date);
+  clickOn(div);
+  await vi.waitFor(() => expect([...manager.getEditors(0)].map(({ editorDiv }) => editorDiv.textContent)).toEqual(["12/22/2026", "12/22/2026"]));
+  expect([...manager.getEditors(0)].some((box) => box.isInEditMode())).toBe(false);
+  // The next click adds another.
+  expect(marks.getState().tool).toBe(date);
+  expect(await undoSteps()).toBe(2);
+});
+
+test("Rule: a new color or size on several marks is one step to undo, and each gets back its own look and place", async () => {
+  const { marks, manager, draw, saved, undoSteps } = await openPages();
+  await draw();
+  measureLetters();
+  for (const mark of [tick, { ...tick, colour: "#0000cc" }, signature, { kind: "text", size: 12, colour: "#000000", words: "Ada" }] as NewMark[]) await marks.addInView(mark);
+  // At the top of the page, where larger letters have no room to grow upward.
+  manager.setUpDragSession();
+  manager.dragSelectedEditors(0, -1_000);
+  manager.endDragSession();
+  await settled();
+  const looks = () => saved().map(({ color, fontSize }) => [color.join(), fontSize]);
+  const places = () => saved().flatMap(({ rect }) => rect.map(Math.round));
+  const before = [looks(), places()];
+  manager.selectAll();
+  marks.restyleSelected({ colour: "#00cc00" });
+  await settled();
+  const green = [["0,204,0", undefined], ["0,204,0", undefined], ["0,204,0", undefined], ["0,204,0", 12]];
+  expect(looks()).toEqual(green);
+  marks.restyleSelected({ textSize: 18 });
+  await settled();
+  expect(looks()).toEqual([...green.slice(0, 3), ["0,204,0", 18]]);
+  await marks.undo();
+  expect(looks()).toEqual(green);
+  await marks.undo();
+  expect([looks(), places()]).toEqual(before);
+  await marks.redo();
+  expect(looks()).toEqual(green);
+
+  // The color it has already, and a text size for a shape, change nothing, so there is still something to redo.
+  marks.restyleSelected({ colour: "#00cc00" });
+  manager.setSelected([...manager.getEditors(0)][0]);
+  marks.restyleSelected({ textSize: 9 });
+  // With nothing selected pdf.js would take it for the look of every later mark.
+  const change = vi.spyOn(manager, "updateParams");
+  manager.unselectAll();
+  marks.restyleSelected({ colour: "#cc0000" });
+  expect(change).not.toHaveBeenCalled();
+  await settled();
+  expect(marks.getState().canRedo).toBe(true);
+  expect(await undoSteps()).toBe(6);
+});
+
+test("Rule: a mark that is dragged beside itself adds no other, though its page gets the click", async () => {
+  const { marks, manager, draw } = await openPages();
+  const { div } = await draw();
+  await marks.setTool(tick);
+  clickOn(div);
+  await vi.waitFor(() => expect([...manager.getEditors(0)]).toHaveLength(1));
+  const press = (target: Element) => target.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  press([...manager.getEditors(0)][0].div);
+  clickOn(div);
+  await settled();
+  expect([...manager.getEditors(0)]).toHaveLength(1);
+  press(div);
+  clickOn(div);
+  await vi.waitFor(() => expect([...manager.getEditors(0)]).toHaveLength(2));
 });

@@ -83,7 +83,7 @@ export function bootApp(options?: { container?: HTMLElement; browserWindow?: App
     onOpenRecent: (entry) => { mounted.showStart({ message: words.start.chooseAgain(entry.name) }); mounted.chooseFile(); },
     onCloseDocument: () => reader.close(),
   });
-  const reader = createReader({ container: mounted.getViewportElement() });
+  const reader = createReader({ container: mounted.getViewportElement(), fillAndSign: mounted.getTabPanelElement("fill-and-sign"), now });
   shell = mounted;
   if (storageNotice) shell.setRecentNotice(storageNotice);
 
