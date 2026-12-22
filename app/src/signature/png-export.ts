@@ -17,6 +17,7 @@ export class InvalidPngHeaderError extends Error {
 const pngSignature = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
 const headerLength = 13;
 const chunkOverhead = 12; // Length, type and checksum are four bytes each.
+export const pngHeaderByteLength = pngSignature.length + chunkOverhead + headerLength;
 const chunkTypeEncoder = new TextEncoder();
 
 function validDimension(value: number): boolean {
@@ -92,7 +93,7 @@ const bitDepthsByColourType: Record<number, readonly number[]> = {
 };
 
 export function decodePngHeader(pngBytes: Uint8Array) {
-  if (pngBytes.length < pngSignature.length + chunkOverhead + headerLength ||
+  if (pngBytes.length < pngHeaderByteLength ||
       !pngSignature.every((byte, index) => pngBytes[index] === byte)) {
     throw new InvalidPngHeaderError();
   }
