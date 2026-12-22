@@ -1,0 +1,2 @@
+/* Nobody can type in a page's fields until fields.ts has switched off those that can't be saved and put the answers back. */
+.annotationLayer:not(.is-ready) { visibility: hidden; }

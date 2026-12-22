@@ -4,6 +4,8 @@ import { AnnotationMode } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { EventBus, PDFLinkService, PDFViewer } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 import "pdfjs-dist/legacy/web/pdf_viewer.css";
 import { pdfjsDocumentOf, type LoadedPdfDocument } from "../document/pdf-loader.ts";
+import { words } from "../words.ts";
+import { keepAnswers } from "./fields.ts";
 import { askOnUse } from "./links.ts";
 
 /** A number is a share of the page's real size: 1 is 100%. */
@@ -76,6 +78,7 @@ export function showPages({ container, document, label, onChange, onExternalLink
   eventBus.on("pagesinit", () => { viewer.currentScaleValue = namedZooms.automatic; report(); }, { signal });
   eventBus.on("pagechanging", report, { signal });
   eventBus.on("scalechanging", report, { signal });
+  keepAnswers({ pdf, eventBus, pages, cannotSave: words.reader.cannotSaveField, signal });
   linkService.setDocument(pdf);
   viewer.setDocument(pdf);
 

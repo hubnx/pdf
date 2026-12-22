@@ -33,6 +33,7 @@ export const words = Object.freeze({
     copyName: (name: string) => `${name} (filled)`,
     downloadFailed: "The filled PDF couldn't be made. Your entries are still here; try again.",
     damagedPage: (page: number) => `Page ${page} of this PDF is damaged. You can read the other pages, but a filled copy can't be made.`,
+    cannotSaveField: "This PDF can't save an answer in this field.",
     password: Object.freeze({
       title: "This PDF needs a password",
       prompt: (fileName: string) => `Enter the password for ${fileName}.`,
