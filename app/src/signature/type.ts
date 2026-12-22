@@ -1,5 +1,3 @@
-import { EmptySignatureError, signatureInkHex, type SignatureInkColour } from "./draw.ts";
-
 export type SignatureScript = "latin" | "chinese" | "japanese" | "korean" | "arabic" | "hebrew" | "indic";
 
 export interface HandwritingFontSpec {
@@ -54,38 +52,13 @@ export function detectSignatureScript(text: string): SignatureScript {
   return "latin";
 }
 
-export class InvalidSignatureFontError extends Error {
-  constructor() {
-    super("Choose a handwriting font for this script.");
-    this.name = "InvalidSignatureFontError";
-  }
-}
-
 export function isBlankText(text: string): boolean {
   return !/[^\p{White_Space}\p{Default_Ignorable_Code_Point}]/u.test(text);
 }
 
-export function buildTypedSignatureSpec(options: {
-  text: string;
-  inkColour: SignatureInkColour;
-  script?: SignatureScript;
-  fontId?: string;
-}) {
-  const { text, inkColour, fontId } = options;
-  if (isBlankText(text)) throw new EmptySignatureError();
-
-  const script = options.script ?? detectSignatureScript(text);
-  const font = handwritingFonts.find(candidate =>
-    candidate.script === script && (fontId === undefined || candidate.id === fontId)
-  );
-  if (!font) throw new InvalidSignatureFontError();
-
-  return {
-    text,
-    script,
-    direction: font.direction,
-    font,
-    inkColour,
-    inkHex: signatureInkHex[inkColour],
-  };
+/** The handwriting fonts that have the letters of a name. */
+export function handwritingFontsFor(name: string): readonly HandwritingFontSpec[] {
+  const script = detectSignatureScript(name);
+  // A name in Han characters alone can be Chinese or Japanese.
+  return handwritingFonts.filter((font) => font.script === script || (script === "chinese" && font.script === "japanese"));
 }

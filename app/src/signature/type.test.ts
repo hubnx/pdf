@@ -1,12 +1,5 @@
 import { expect, test } from "vitest";
-import { EmptySignatureError, signatureInkHex } from "./draw.ts";
-import {
-  buildTypedSignatureSpec,
-  detectSignatureScript,
-  handwritingFonts,
-  InvalidSignatureFontError,
-  type SignatureScript,
-} from "./type.ts";
+import { detectSignatureScript, handwritingFonts, handwritingFontsFor, isBlankText, type SignatureScript } from "./type.ts";
 
 const directions: Record<SignatureScript, "ltr" | "rtl"> = {
   latin: "ltr",
@@ -51,27 +44,14 @@ test.each([
   ["ରବି", "indic"],
 ] as const)("script detection picks the matching script for %s", (text, script) => {
   expect(detectSignatureScript(text)).toBe(script);
-  const spec = buildTypedSignatureSpec({ text, inkColour: "blue" });
-  expect(spec).toMatchObject({
-    text, script, direction: directions[script], font: { script },
-    inkColour: "blue", inkHex: signatureInkHex.blue,
-  });
+  const fonts = handwritingFontsFor(text);
+  expect(fonts[0]).toMatchObject({ script, direction: directions[script] });
 });
 
-test("a signer can choose Japanese for a name written only in Han characters", () => {
-  const spec = buildTypedSignatureSpec({ text: "山田太郎", script: "japanese", inkColour: "red" });
-  expect(spec.font.script).toBe("japanese");
+test("a name in Han characters alone can be signed in a Japanese hand too", () => {
+  expect(handwritingFontsFor("山田太郎").map(({ script }) => script)).toEqual(["chinese", "japanese"]);
 });
 
-test("the chosen font must exist and match the signature script", () => {
-  const options = { text: "Ada", inkColour: "black" } as const;
-  const font = handwritingFonts.filter(candidate => candidate.script === "latin")[1]!;
-  expect(buildTypedSignatureSpec({ ...options, fontId: font.id }).font).toBe(font);
-  for (const fontId of ["missing", handwritingFonts.find(candidate => candidate.script === "arabic")!.id]) {
-    expect(() => buildTypedSignatureSpec({ ...options, fontId })).toThrow(InvalidSignatureFontError);
-  }
-});
-
-test.each(["", " \n\t　", "\u200b \u200f"])("blank typed signatures fail loudly (%j)", text => {
-  expect(() => buildTypedSignatureSpec({ text, inkColour: "black" })).toThrow(EmptySignatureError);
+test.each(["", " \n\t　", "\u200b \u200f"])("a name with nothing to draw is blank (%j)", (text) => {
+  expect(isBlankText(text)).toBe(true);
 });

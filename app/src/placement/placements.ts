@@ -1,4 +1,4 @@
-import type { SignatureInkColour } from "../signature/draw.ts";
+import type { SignatureInkColour } from "../signature/ink-colours.ts";
 import { expandPageSelection, type PageSelectionTarget } from "./page-selection.ts";
 import type { StampContent } from "./stamps.ts";
 

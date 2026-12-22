@@ -1,4 +1,4 @@
-import type { SignatureInkColour } from "../signature/draw.ts";
+import type { SignatureInkColour } from "../signature/ink-colours.ts";
 import { isBlankText } from "../signature/type.ts";
 
 export type WordStampPreset = "Approved" | "Draft" | "Reviewed" | "Confidential" | "Custom";

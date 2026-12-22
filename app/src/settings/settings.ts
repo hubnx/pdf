@@ -1,5 +1,5 @@
 import type { SignatureCheckEntry } from "../report/types.ts";
-import { signatureInkHex, type SignatureInkColour } from "../signature/draw.ts";
+import { signatureInkHex, type SignatureInkColour } from "../signature/ink-colours.ts";
 import type { ThemeStorage } from "../theme/theme-controller.ts";
 import { colourTokens, type ThemePreference } from "../theme/tokens.ts";
 

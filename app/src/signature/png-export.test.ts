@@ -1,6 +1,5 @@
 import { crc32, inflateSync } from "node:zlib";
 import { expect, test } from "vitest";
-import { rasterizeDrawnSignature } from "./draw.ts";
 import {
   decodePngHeader,
   encodeRgbaToPng,
@@ -9,16 +8,8 @@ import {
 } from "./png-export.ts";
 
 test("exported PNG is valid 8-bit RGBA with clear background", () => {
-  const image = rasterizeDrawnSignature({
-    strokes: [{
-      inkColour: "blue",
-      baseWidthPixels: 3,
-      points: [
-        { x: 2, y: 1, pressure: 0.2, timestampMilliseconds: 0 },
-        { x: 28, y: 12, pressure: 0.9, timestampMilliseconds: 50 },
-      ],
-    }],
-  });
+  // Clear, solid ink, an edge that is half ink, clear.
+  const image = { width: 2, height: 2, pixels: Uint8ClampedArray.from([0, 0, 0, 0, 18, 65, 145, 255, 18, 65, 145, 120, 0, 0, 0, 0]) };
   const { width, height, pixels } = image;
   const png = encodeRgbaToPng(image);
   expect([...png.subarray(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
