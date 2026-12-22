@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from "vitest";
-import { encodeRgbaToPng } from "../signature/png-export.ts";
 import { DownloadError, startDownload } from "./download.ts";
 
 function setup() {
@@ -39,9 +38,9 @@ it("hands off just the PDF subarray in one attached click and removes the anchor
   expect(new Uint8Array(await blobs[0]!.arrayBuffer())).toEqual(Uint8Array.of(37, 80, 68, 70));
 });
 
-it("passes the transparent one-pixel signature PNG through unchanged with a Unicode name", async () => {
+it("passes a signature PNG through unchanged with a Unicode name", async () => {
   const { page, clicks, blobs } = setup();
-  const bytes = encodeRgbaToPng({ width: 1, height: 1, pixels: Uint8ClampedArray.of(0, 0, 0, 0) });
+  const bytes = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
   startDownload({ document: page, kind: "png", bytes, baseName: "  署名 É  " });
   expect(clicks).toEqual([{ attached: true, download: "署名 É.png", href: "blob:local/1" }]);
   expect(blobs[0]!.type).toBe("image/png");
