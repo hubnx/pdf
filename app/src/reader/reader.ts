@@ -1,13 +1,15 @@
 import "./reader.css";
-import { PdfTooLargeError } from "../document/pdf-errors.ts";
+import { PdfPasswordRequiredError, PdfTooLargeError } from "../document/pdf-errors.ts";
 import { DEFAULT_MAX_PDF_BYTES, openPdfDocument, type LoadedPdfDocument } from "../document/pdf-loader.ts";
 import { startDownload } from "../local-download/download.ts";
 import { elementMaker } from "../shell/element.ts";
 import { showPages, type PageView } from "../viewer/page-view.ts";
 import { words } from "../words.ts";
+import { askBeforeOpeningLink } from "./link-dialog.ts";
+import { askPassword } from "./password-dialog.ts";
 import { makeToolbar } from "./toolbar.ts";
 
-export type OpenResult = { status: "open" } | { status: "replaced" } | { status: "failed"; message: string };
+export type OpenResult = { status: "open" | "cancelled" | "replaced" } | { status: "failed"; message: string };
 
 export interface Reader {
   open(file: File): Promise<OpenResult>;
@@ -21,13 +23,27 @@ function messageFor(error: unknown): string {
 
 /** Opens one PDF at a time into the container. Its bytes and pages never leave this window. */
 export function createReader({ container }: { container: HTMLElement }): Reader {
-  const element = elementMaker(container.ownerDocument);
+  const { ownerDocument } = container;
+  const element = elementMaker(ownerDocument);
   let closeCurrent = () => {};
 
   function close(): void {
     closeCurrent();
     closeCurrent = () => {};
     container.replaceChildren();
+  }
+
+  /** Answers null when the person cancels at the password, or the PDF was closed meanwhile. */
+  async function load({ file, signal }: { file: File; signal: AbortSignal }): Promise<LoadedPdfDocument | null> {
+    if (file.size > DEFAULT_MAX_PDF_BYTES) throw new PdfTooLargeError();
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    try {
+      return await openPdfDocument({ bytes, signal });
+    } catch (error) {
+      if (!(error instanceof PdfPasswordRequiredError)) throw error;
+      if (signal.aborted) return null;
+      return askPassword({ ownerDocument, fileName: file.name, signal, open: (password) => openPdfDocument({ bytes, password, signal }) });
+    }
   }
 
   function show({ document, fileName }: { document: LoadedPdfDocument; fileName: string }): void {
@@ -41,7 +57,7 @@ export function createReader({ container }: { container: HTMLElement }): Reader 
     const pages = element("div", { class: "reader-pages" });
     let view: PageView;
     const { toolbar, show: showState } = makeToolbar({
-      ownerDocument: container.ownerDocument,
+      ownerDocument,
       pageCount: document.pageCount,
       getView: () => view,
       onDownload: () => { void download(); },
@@ -50,7 +66,7 @@ export function createReader({ container }: { container: HTMLElement }): Reader 
       showProblem(null);
       try {
         const bytes = await document.saveBytes();
-        startDownload({ document: container.ownerDocument, kind: "pdf", bytes, baseName: words.reader.copyName(fileName.replace(/\.pdf$/i, "")) });
+        startDownload({ document: ownerDocument, kind: "pdf", bytes, baseName: words.reader.copyName(fileName.replace(/\.pdf$/i, "")) });
       } catch (error) {
         console.error("pdf.download_failed", error instanceof Error ? error.name : typeof error);
         const damaged = await document.findDamagedPage();
@@ -58,11 +74,15 @@ export function createReader({ container }: { container: HTMLElement }): Reader 
       }
     }
     container.replaceChildren(toolbar, problem, pages);
-    view = showPages({ container: pages, document, onChange: showState });
+    view = showPages({
+      container: pages, document, label: words.reader.pages, onChange: showState,
+      onExternalLink: (url) => askBeforeOpeningLink({ ownerDocument, url }),
+    });
     closeCurrent = () => {
       view.destroy();
       document.destroy().catch(() => { console.error("pdf.close_failed"); });
     };
+    view.focus();
   }
 
   return {
@@ -74,11 +94,14 @@ export function createReader({ container }: { container: HTMLElement }): Reader 
       container.replaceChildren(element("p", { class: "reader-status", role: "status" }, words.reader.opening));
       let document: LoadedPdfDocument | null = null;
       try {
-        if (file.size > DEFAULT_MAX_PDF_BYTES) throw new PdfTooLargeError();
-        document = await openPdfDocument({ bytes: new Uint8Array(await file.arrayBuffer()), signal });
+        document = await load({ file, signal });
         if (signal.aborted) {
-          await document.destroy();
+          await document?.destroy();
           return { status: "replaced" };
+        }
+        if (!document) {
+          close();
+          return { status: "cancelled" };
         }
         show({ document, fileName: file.name });
         return { status: "open" };

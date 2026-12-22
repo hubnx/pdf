@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { PdfPasswordRequiredError } from "../document/pdf-errors.ts";
+import { InvalidPdfError, PdfPasswordRequiredError } from "../document/pdf-errors.ts";
 import { DEFAULT_MAX_PDF_BYTES, openPdfDocument, type LoadedPdfDocument } from "../document/pdf-loader.ts";
 import { startDownload } from "../local-download/download.ts";
 import { showPages, type PageViewState } from "../viewer/page-view.ts";
@@ -34,6 +34,7 @@ function fakeView() {
     getState: () => state,
     goToPage: vi.fn((page: number) => { state.currentPage = page; report(state); }),
     setZoom: vi.fn((zoom: unknown) => { if (typeof zoom === "number") state.zoom = zoom; report(state); }),
+    focus: vi.fn(),
     destroy: vi.fn(),
   };
   vi.mocked(showPages).mockImplementation(({ onChange }) => { report = onChange; onChange(state); return view; });
@@ -59,6 +60,7 @@ test("Rule: an opened PDF shows its pages with working page and zoom controls", 
   const reader = createReader({ container });
 
   expect(await reader.open(pdfFile())).toEqual({ status: "open" });
+  expect(view.focus).toHaveBeenCalledTimes(1);
   expect(container.textContent).toContain(words.reader.pageCount(3));
   expect(button(words.reader.previousPage).disabled).toBe(true);
 
@@ -125,10 +127,44 @@ test("Rule: a PDF that finishes loading after another was opened, or after closi
   expect(showPages).toHaveBeenCalledTimes(1);
 });
 
+test("Rule: a locked PDF asks for its password, and cancelling opens nothing and says nothing went wrong", async () => {
+  const view = fakeView();
+  const unlocked = fakeDocument();
+  vi.mocked(openPdfDocument).mockImplementation(async ({ password }) => {
+    if (password === undefined) throw new PdfPasswordRequiredError();
+    return unlocked;
+  });
+  const reader = createReader({ container });
+  const dialog = () => vi.waitFor(() => {
+    const found = document.querySelector("dialog");
+    expect(found).not.toBeNull();
+    return found!;
+  }, { timeout: 10_000 });
+
+  const cancelled = reader.open(pdfFile());
+  [...(await dialog()).querySelectorAll("button")].find((item) => item.textContent === words.cancel)!.click();
+  expect(await cancelled).toEqual({ status: "cancelled" });
+  expect(container.childElementCount).toBe(0);
+
+  const opening = reader.open(pdfFile());
+  const asked = await dialog();
+  asked.querySelector<HTMLInputElement>('input[type="password"]')!.value = "1990-02-03";
+  asked.querySelector("form")!.requestSubmit();
+  expect(await opening).toEqual({ status: "open" });
+  expect(openPdfDocument).toHaveBeenLastCalledWith(expect.objectContaining({ password: "1990-02-03" }));
+  expect(view.focus).toHaveBeenCalledTimes(1);
+
+  const left = reader.open(pdfFile());
+  await dialog();
+  reader.close();
+  expect(await left).toEqual({ status: "replaced" });
+  expect(document.querySelector("dialog")).toBeNull();
+});
+
 test("Rule: a file that can't be opened says why in plain words, and one too large is never read", async () => {
   const reader = createReader({ container });
-  vi.mocked(openPdfDocument).mockRejectedValueOnce(new PdfPasswordRequiredError());
-  expect(await reader.open(pdfFile())).toEqual({ status: "failed", message: "Enter the password to open this PDF." });
+  vi.mocked(openPdfDocument).mockRejectedValueOnce(new InvalidPdfError());
+  expect(await reader.open(pdfFile())).toEqual({ status: "failed", message: "This file is empty or isn't a PDF." });
 
   vi.mocked(openPdfDocument).mockRejectedValueOnce(new Error("internal detail"));
   expect(await reader.open(pdfFile())).toEqual({ status: "failed", message: words.reader.openFailed });

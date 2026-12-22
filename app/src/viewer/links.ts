@@ -7,3 +7,13 @@ export function validateExternalLinkUrl(rawUrl: string): string | null {
     return null;
   }
 }
+
+/** Makes a link on a page ask first, in every way a person can open one but the browser's own menu. */
+export function askOnUse(link: HTMLAnchorElement, ask: () => void): void {
+  const askInstead = (event: MouseEvent) => { event.preventDefault(); ask(); };
+  link.addEventListener("click", askInstead);
+  // The middle button opens a new tab without a click event.
+  link.addEventListener("auxclick", (event) => { if (event.button === 1) askInstead(event); });
+  // Dropped on the browser's tabs, a link would open without the question.
+  link.draggable = false;
+}

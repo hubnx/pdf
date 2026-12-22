@@ -4,6 +4,7 @@ import { AnnotationMode } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { EventBus, PDFLinkService, PDFViewer } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 import "pdfjs-dist/legacy/web/pdf_viewer.css";
 import { pdfjsDocumentOf, type LoadedPdfDocument } from "../document/pdf-loader.ts";
+import { askOnUse } from "./links.ts";
 
 /** A number is a share of the page's real size: 1 is 100%. */
 export type Zoom = "automatic" | "fit-width" | "fit-page" | number;
@@ -15,6 +16,8 @@ export interface PageView {
   getState(): PageViewState;
   goToPage(pageNumber: number): void;
   setZoom(zoom: Zoom): void;
+  /** Puts the keyboard on the pages, so arrows, Space and Page Down scroll them. */
+  focus(): void;
   destroy(): void;
 }
 
@@ -22,17 +25,35 @@ export interface PageView {
 // that name never leaves the browser, and every note gets this one picture.
 const notePicture = `${new URL("pdfjs-dist/web/images/annotation-note.svg", import.meta.url).href}#`;
 
+/** Hands a link out of the PDF to the app instead of letting the browser follow it. */
+class AskingLinkService extends PDFLinkService {
+  readonly #onExternalLink: (url: string) => void;
+  constructor({ eventBus, onExternalLink }: { eventBus: EventBus; onExternalLink: (url: string) => void }) {
+    super({ eventBus });
+    this.#onExternalLink = onExternalLink;
+  }
+  override addLinkAttributes(link: HTMLAnchorElement, url: string): void {
+    link.href = link.title = url;
+    askOnUse(link, () => this.#onExternalLink(url));
+  }
+}
+
 const namedZooms = { automatic: "auto", "fit-width": "page-width", "fit-page": "page-fit" } as const;
 
-export function showPages({ container, document, onChange }: {
+export function showPages({ container, document, label, onChange, onExternalLink }: {
   container: HTMLElement;
   document: LoadedPdfDocument;
+  /** What a screen reader calls the pages. */
+  label: string;
   onChange: (state: PageViewState) => void;
+  onExternalLink: (url: string) => void;
 }): PageView {
   const pdf = pdfjsDocumentOf(document);
   const scroller = container.ownerDocument.createElement("div");
   scroller.className = "page-scroller";
   scroller.tabIndex = 0;
+  scroller.setAttribute("role", "region");
+  scroller.setAttribute("aria-label", label);
   const pages = container.ownerDocument.createElement("div");
   pages.className = "pdfViewer";
   scroller.append(pages);
@@ -40,9 +61,7 @@ export function showPages({ container, document, onChange }: {
 
   const listeners = new AbortController();
   const eventBus = new EventBus();
-  const linkService = new PDFLinkService({ eventBus });
-  // A link out of the PDF opens nothing until the person has seen its whole address (link-consent), which isn't joined yet.
-  linkService.externalLinkEnabled = false;
+  const linkService = new AskingLinkService({ eventBus, onExternalLink });
   // Aborting is the viewer's only way to drop its scroll and resize listeners; pdf.js's types leave the option out.
   const options = {
     container: scroller, viewer: pages, eventBus, linkService, imageResourcesPath: notePicture,
@@ -75,6 +94,7 @@ export function showPages({ container, document, onChange }: {
     getState,
     goToPage(pageNumber) { viewer.currentPageNumber = Math.min(document.pageCount, Math.max(1, Math.round(pageNumber))); },
     setZoom(zoom) { viewer.currentScaleValue = typeof zoom === "number" ? String(zoom) : namedZooms[zoom]; },
+    focus: () => scroller.focus(),
     destroy() {
       listeners.abort();
       viewer.setDocument(null);

@@ -69,6 +69,7 @@ export function bootApp(options?: { container?: HTMLElement; browserWindow?: App
     mounted.showDocument({ fileName: file.name });
     const result = await reader.open(file);
     if (result.status === "failed") mounted.showStart({ message: result.message });
+    if (result.status === "cancelled") mounted.showStart();
     if (result.status !== "open") return;
     await recentFiles.record({ id: `${file.name}:${file.size}:${file.lastModified}`, name: file.name, openedAtIso: now().toISOString(), sizeBytes: file.size });
   };

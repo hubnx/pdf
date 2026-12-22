@@ -132,6 +132,13 @@ export function mountAppShell(options: AppShellOptions): AppShell {
     else { startMain.removeAttribute("id"); viewport.id = "main-content"; }
   }
 
+  function showStart({ message }: { message?: string } = {}): void {
+    setScreen("start");
+    dropError.textContent = message ?? "";
+    dropError.hidden = !message;
+    startMain.focus();
+  }
+
   async function handleFile(file: File | undefined): Promise<void> {
     if (!file) return;
     const sequence = ++fileCheckSequence;
@@ -143,7 +150,7 @@ export function mountAppShell(options: AppShellOptions): AppShell {
     onOpenFile(file);
   }
 
-  backButton.addEventListener("click", () => { onCloseDocument?.(); setScreen("start"); }, { signal });
+  backButton.addEventListener("click", () => { onCloseDocument?.(); showStart(); }, { signal });
   themeSelect.addEventListener("change", () => onThemeChange?.(themeSelect.value as ThemePreference), { signal });
   const chooseFile = () => fileInput.click();
   openButton.addEventListener("click", chooseFile, { signal });
@@ -183,11 +190,7 @@ export function mountAppShell(options: AppShellOptions): AppShell {
   setScreen("start");
 
   return {
-    showStart({ message } = {}) {
-      setScreen("start");
-      dropError.textContent = message ?? "";
-      dropError.hidden = !message;
-    },
+    showStart,
     chooseFile,
     showDocument: ({ fileName }) => setScreen("document", fileName),
     setRecentNotice,

@@ -4,6 +4,7 @@ import { productName } from "./product.ts";
 export const words = Object.freeze({
   appTitle: productName,
   skipToContent: "Skip to content",
+  cancel: "Cancel",
   start: Object.freeze({
     openButton: "Open a PDF",
     dropPrompt: "Drop a PDF here or open a file — nothing leaves your computer",
@@ -17,6 +18,7 @@ export const words = Object.freeze({
   theme: Object.freeze({ label: "Theme", light: "Light", dark: "Dark", system: "System" }),
   reader: Object.freeze({
     opening: "Opening…",
+    pages: "Pages",
     openFailed: "This PDF couldn't be opened.",
     toolbar: "Page, zoom and download",
     previousPage: "Previous page",
@@ -31,6 +33,18 @@ export const words = Object.freeze({
     copyName: (name: string) => `${name} (filled)`,
     downloadFailed: "The filled PDF couldn't be made. Your entries are still here; try again.",
     damagedPage: (page: number) => `Page ${page} of this PDF is damaged. You can read the other pages, but a filled copy can't be made.`,
+    password: Object.freeze({
+      title: "This PDF needs a password",
+      prompt: (fileName: string) => `Enter the password for ${fileName}.`,
+      label: "Password",
+      show: "Show the password",
+      open: "Open",
+    }),
+    link: Object.freeze({
+      title: (site: string) => `Open a page on ${site}?`,
+      emailTitle: (address: string) => `Write an email to ${address}?`,
+      open: "Open link",
+    }),
   }),
   document: Object.freeze({ backToStart: "Start", viewportLabel: "Document", sidePanelLabel: "Tools" }),
   tabs: Object.freeze({
