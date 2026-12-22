@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { expect, test } from "vitest";
+import { readFileSync } from "node:fs";
+import { expect, test, vi } from "vitest";
 import type { LoadedPdfDocument, PdfOutlineNode } from "../document/pdf-loader.ts";
 import { loadDocumentOutline, renderOutlineTree, type ResolvedOutlineItem } from "./outline.ts";
 
@@ -120,4 +121,44 @@ test("Rule: outline tree supports keyboard-only navigation", () => {
   handle.destroy();
   expect(container.querySelector('[role="tree"]')).toBeNull();
   container.remove();
+});
+
+test("an outline destination lookup failure is reported and reaches the caller", async () => {
+  const document = fakeOutlineDocument([{ title: "Part", destination: "part", url: null, items: [] }], {});
+  const cause = new Error("Document closed");
+  document.resolveDestinationPageNumber = async () => { throw cause; };
+  using report = vi.spyOn(console, "error").mockImplementation(() => {});
+  await expect(loadDocumentOutline({ document })).rejects.toBe(cause);
+  expect(report).toHaveBeenCalledWith("pdf.destination_resolution_failed", cause);
+});
+
+test("a parent has a separate toggle so clicking its title still navigates", () => {
+  const container = document.createElement("div");
+  const onSelectPage = vi.fn();
+  renderOutlineTree({
+    container, onSelectPage,
+    items: [{
+      id: "part", title: "Part", pageNumber: 1, externalUrl: null,
+      children: [{ id: "section", title: "Section", pageNumber: 2, externalUrl: null, children: [] }],
+    }],
+  });
+  const toggle = container.querySelector("button");
+  const group = container.querySelector<HTMLElement>('[role="group"]')!;
+  expect(toggle).not.toBeNull();
+  expect(toggle!.getAttribute("aria-label")).toContain("Part");
+  toggle!.click();
+  expect(group.hidden).toBe(false);
+  expect(toggle!.getAttribute("aria-expanded")).toBe("true");
+  expect(onSelectPage).not.toHaveBeenCalled();
+  group.querySelector("span")!.click();
+  container.querySelector("span")!.click();
+  expect(onSelectPage.mock.calls).toEqual([[2], [1]]);
+  toggle!.click();
+  expect(group.hidden).toBe(true);
+  expect(onSelectPage).toHaveBeenCalledTimes(2);
+});
+
+test("outline expansion and collapse use named options", () => {
+  const source = readFileSync("src/viewer/outline.ts", "utf8");
+  expect(source.match(/setExpanded\([^,]+,\s*(true|false)\)/g)).toBeNull();
 });

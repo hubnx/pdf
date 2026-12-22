@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { createThumbnailController } from "./thumbnails.ts";
 
 test("Rule: thumbnails render only the visible window plus overscan", async () => {
@@ -63,4 +63,25 @@ test("Rule: selecting an out-of-bounds page fails loudly", () => {
   expect(() => controller.selectPage(0)).toThrow(RangeError);
   expect(() => controller.selectPage(201)).toThrow(RangeError);
   expect(() => controller.selectPage(1.5)).toThrow(RangeError);
+});
+
+test.each(["throw", "reject"])("thumbnails keep the cause and retry on return when renders %s", async failure => {
+  const cause = new Error("Canvas unavailable");
+  const renderThumbnail = vi.fn(() => Promise.resolve()).mockImplementationOnce(() => {
+    if (failure === "throw") throw cause;
+    return Promise.reject(cause);
+  });
+  using report = vi.spyOn(console, "error").mockImplementation(() => {});
+  const controller = createThumbnailController({ pageCount: 2, renderThumbnail });
+  const first = { firstVisiblePage: 1, lastVisiblePage: 1 };
+  controller.setVisibleRange(first);
+  await Promise.resolve();
+  expect(controller.getStates()[0]).toMatchObject({ status: "error", cause });
+  expect(report).toHaveBeenCalledWith("pdf.thumbnail_render_failed", { pageNumber: 1, cause });
+
+  controller.setVisibleRange({ firstVisiblePage: 2, lastVisiblePage: 2 });
+  expect(controller.getStates()[0]?.status).toBe("error");
+  controller.setVisibleRange(first);
+  await Promise.resolve();
+  expect(controller.getStates()[0]).toEqual({ pageNumber: 1, selected: true, status: "ready" });
 });

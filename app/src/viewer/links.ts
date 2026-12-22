@@ -14,6 +14,17 @@ export function validateExternalLinkUrl(rawUrl: string): string | null {
   }
 }
 
+export async function resolveDestinationPage(document: LoadedPdfDocument, destination: unknown): Promise<number | null> {
+  if (destination == null) return null;
+  try {
+    const page = await document.resolveDestinationPageNumber(destination);
+    return page !== null && Number.isInteger(page) && page >= 1 && page <= document.pageCount ? page : null;
+  } catch (cause) {
+    console.error("pdf.destination_resolution_failed", cause);
+    throw cause;
+  }
+}
+
 export async function extractPageLinks(options: {
   document: LoadedPdfDocument;
   pageNumber: number;
@@ -30,17 +41,8 @@ export async function extractPageLinks(options: {
       const url = validateExternalLinkUrl(annotation.url);
       if (url !== null) links.push({ kind: "external", rect, url });
     } else if (annotation.destination !== undefined) {
-      const targetPageNumber = await document
-        .resolveDestinationPageNumber(annotation.destination)
-        .catch(() => null);
-      if (
-        targetPageNumber !== null &&
-        Number.isInteger(targetPageNumber) &&
-        targetPageNumber >= 1 &&
-        targetPageNumber <= document.pageCount
-      ) {
-        links.push({ kind: "internal", rect, targetPageNumber });
-      }
+      const targetPageNumber = await resolveDestinationPage(document, annotation.destination);
+      if (targetPageNumber !== null) links.push({ kind: "internal", rect, targetPageNumber });
     }
   }
 

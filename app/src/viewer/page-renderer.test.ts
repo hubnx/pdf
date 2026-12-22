@@ -13,7 +13,9 @@ function setup() {
   const render = vi.fn<LoadedPdfPage["render"]>(() => ({ promise: Promise.resolve(), cancel: vi.fn() }));
   const page: LoadedPdfPage = {
     pageNumber: 1, render, getAnnotations: vi.fn(), getTextItems: vi.fn(),
-    getViewport: ({ scale, rotation = 0 }) => ({ width: 101 * scale, height: 203 * scale, scale, rotation }),
+    getViewport: ({ scale, rotation = 0 }) => ({
+      width: 101 * scale, height: 203 * scale, scale, rotation, transform: [scale, 0, 0, -scale, 0, 203 * scale],
+    }),
   };
   const getPage = vi.fn<LoadedPdfDocument["getPage"]>().mockResolvedValue(page);
   const renderer = createPageRenderer({ document: {

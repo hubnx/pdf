@@ -1,8 +1,11 @@
-export interface ThumbnailState {
+type ThumbnailRenderState =
+  | { status: "idle" | "rendering" | "ready" }
+  | { status: "error"; cause: unknown };
+
+export type ThumbnailState = ThumbnailRenderState & {
   pageNumber: number;
-  status: "idle" | "rendering" | "ready" | "error";
   selected: boolean;
-}
+};
 
 export function createThumbnailController(options: {
   pageCount: number;
@@ -18,49 +21,50 @@ export function createThumbnailController(options: {
   }
 
   // Track only touched pages so opening a large PDF never walks every page up front.
-  const statuses = new Map<number, ThumbnailState["status"]>();
+  const states = new Map<number, ThumbnailRenderState>();
   const inFlight = new Map<number, AbortController>();
   let selectedPage = 1;
   let destroyed = false;
 
   function abortPage(pageNumber: number, controller: AbortController) {
     inFlight.delete(pageNumber);
-    statuses.set(pageNumber, "idle");
+    states.delete(pageNumber);
     controller.abort();
   }
 
-  function startRender(pageNumber: number) {
+  async function startRender(pageNumber: number) {
     const controller = new AbortController();
     inFlight.set(pageNumber, controller);
-    statuses.set(pageNumber, "rendering");
+    states.set(pageNumber, { status: "rendering" });
 
-    const finish = (status: "ready" | "error") => {
-      if (inFlight.get(pageNumber) !== controller) return;
-      inFlight.delete(pageNumber);
-      if (!controller.signal.aborted && !destroyed) statuses.set(pageNumber, status);
-    };
-
-    let renderPromise: Promise<void>;
+    let result: ThumbnailRenderState;
     try {
-      renderPromise = renderThumbnail({ pageNumber, signal: controller.signal });
-    } catch {
-      finish("error");
-      return;
+      await renderThumbnail({ pageNumber, signal: controller.signal });
+      result = { status: "ready" };
+    } catch (cause) {
+      result = { status: "error", cause };
     }
-    renderPromise.then(() => finish("ready"), () => finish("error"));
+    if (inFlight.get(pageNumber) !== controller) return;
+    inFlight.delete(pageNumber);
+    states.set(pageNumber, result);
+    if (result.status === "error") console.error("pdf.thumbnail_render_failed", { pageNumber, cause: result.cause });
   }
 
   return {
     setVisibleRange(range: { firstVisiblePage: number; lastVisiblePage: number }): void {
       if (destroyed) return;
-      const start = Math.max(1, Math.floor(range.firstVisiblePage) - overscan);
-      const end = Math.min(pageCount, Math.floor(range.lastVisiblePage) + overscan);
+      const firstVisible = Math.floor(range.firstVisiblePage);
+      const lastVisible = Math.floor(range.lastVisiblePage);
+      const start = Math.max(1, firstVisible - overscan);
+      const end = Math.min(pageCount, lastVisible + overscan);
 
       for (const [pageNumber, controller] of inFlight) {
         if (pageNumber < start || pageNumber > end) abortPage(pageNumber, controller);
       }
       for (let pageNumber = start; pageNumber <= end; pageNumber++) {
-        if ((statuses.get(pageNumber) ?? "idle") === "idle") startRender(pageNumber);
+        const status = states.get(pageNumber)?.status ?? "idle";
+        const visible = pageNumber >= firstVisible && pageNumber <= lastVisible;
+        if (status === "idle" || (status === "error" && visible)) void startRender(pageNumber);
       }
     },
 
@@ -78,7 +82,7 @@ export function createThumbnailController(options: {
         const pageNumber = index + 1;
         return {
           pageNumber,
-          status: statuses.get(pageNumber) ?? "idle",
+          ...(states.get(pageNumber) ?? { status: "idle" }),
           selected: pageNumber === selectedPage,
         };
       }),

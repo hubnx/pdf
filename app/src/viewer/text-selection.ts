@@ -1,4 +1,4 @@
-import type { PdfTextItem } from "../document/pdf-loader.ts";
+import type { PdfPageViewport, PdfTextItem } from "../document/pdf-loader.ts";
 
 export interface ClipboardWriter {
   writeText(text: string): Promise<void>;
@@ -19,40 +19,43 @@ export function* textRuns(items: readonly PdfTextItem[]) {
     if (item.hasEOL) {
       text += "\n";
     } else if (next && /\S$/u.test(text) && /^\S/u.test(next.text)) {
-      // A font change can split a word. Ignore gaps smaller than a tenth of an em.
-      const distance = next.transform[4]! - item.transform[4]!;
+      // Project onto the baseline. In reverse reading order the next fragment occupies the gap.
+      const [axisX, axisY, , , x, y] = item.transform;
+      const deltaX = next.transform[4]! - x!;
+      const deltaY = next.transform[5]! - y!;
+      const distance = (deltaX * axisX! + deltaY * axisY!) / Math.hypot(axisX!, axisY!);
       const gap = Math.abs(distance) - (distance < 0 ? next.width : item.width);
-      if (Math.abs(gap) > item.height / 10) text += " ";
+      if (gap > item.height / 10) text += " ";
     }
     yield { item, text };
   }
 }
 
-export function renderAccessibleTextLayer({ container, pageNumber, textItems, pageHeight, scale }: {
+export function renderAccessibleTextLayer({ container, pageNumber, textItems, viewport }: {
   container: HTMLElement;
   pageNumber: number;
   textItems: readonly PdfTextItem[];
-  pageHeight: number;
-  scale: number;
+  viewport: PdfPageViewport;
 }): void {
   container.replaceChildren();
   container.setAttribute("role", "region");
   container.setAttribute("aria-label", `Page ${pageNumber} text`);
   const document = container.ownerDocument;
   const context = document.createElement("canvas").getContext("2d");
+  const pageTransform = new DOMMatrix([...viewport.transform]);
+  const scale = Math.hypot(pageTransform.a, pageTransform.b);
   for (const { item, text } of textRuns(textItems)) {
     const span = document.createElement("span");
     span.textContent = text;
     span.dir = "auto";
-    const [horizontal, vertical, , , x, y] = item.transform;
-    const angle = -Math.atan2(vertical!, horizontal!);
+    const baseline = pageTransform.multiply(new DOMMatrix([...item.transform]));
+    const angle = Math.atan2(baseline.b, baseline.a);
     const font = `${item.height * scale}px sans-serif`;
     if (context) context.font = font;
     const width = context?.measureText(item.text).width;
     const stretch = width ? item.width * scale / width : 1;
-    // PDF positions are baselines measured up from the bottom of the page.
     Object.assign(span.style, {
-      position: "absolute", left: `${x! * scale}px`, top: `${(pageHeight - y!) * scale}px`,
+      position: "absolute", left: `${baseline.e}px`, top: `${baseline.f}px`,
       font, lineHeight: "1", whiteSpace: "pre", color: "transparent", userSelect: "text", transformOrigin: "0 0",
       transform: `rotate(${angle}rad) translateY(-80%) scaleX(${stretch})`,
     });

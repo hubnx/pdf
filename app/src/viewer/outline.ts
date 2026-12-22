@@ -1,5 +1,5 @@
 import type { LoadedPdfDocument, PdfOutlineNode } from "../document/pdf-loader.ts";
-import { validateExternalLinkUrl } from "./links.ts";
+import { resolveDestinationPage, validateExternalLinkUrl } from "./links.ts";
 
 export interface ResolvedOutlineItem {
   id: string;
@@ -17,17 +17,10 @@ async function resolveOutlineNodes(
   const items: ResolvedOutlineItem[] = [];
   for (const [index, node] of nodes.entries()) {
     const id = prefix ? `${prefix}-${index}` : `outline-${index}`;
-    const rawPage = node.destination == null
-      ? null
-      : await document.resolveDestinationPageNumber(node.destination).catch(() => null);
-    const pageNumber =
-      rawPage !== null && Number.isInteger(rawPage) && rawPage >= 1 && rawPage <= document.pageCount
-        ? rawPage
-        : null;
     items.push({
       id,
       title: node.title,
-      pageNumber,
+      pageNumber: await resolveDestinationPage(document, node.destination),
       externalUrl: node.url ? validateExternalLinkUrl(node.url) : null,
       children: await resolveOutlineNodes(document, node.items, id),
     });
@@ -44,7 +37,7 @@ export async function loadDocumentOutline(options: {
 interface OutlineNodeView {
   item: ResolvedOutlineItem;
   element: HTMLLIElement;
-  group: HTMLUListElement | null;
+  branch: { group: HTMLUListElement; toggle: HTMLButtonElement } | null;
   parent: OutlineNodeView | null;
   children: OutlineNodeView[];
 }
@@ -81,15 +74,21 @@ export function renderOutlineTree(options: {
       label.textContent = item.title;
       element.append(label);
 
-      const view: OutlineNodeView = { item, element, group: null, parent, children: [] };
+      const view: OutlineNodeView = { item, element, branch: null, parent, children: [] };
       if (focusedNode === null) focusedNode = view;
 
       if (item.children.length > 0) {
-        element.setAttribute("aria-expanded", "false");
+        element.setAttribute("aria-label", item.title);
+        const toggle = dom.createElement("button");
+        toggle.type = "button";
+        // Arrow keys already expand and collapse the focused tree item.
+        toggle.tabIndex = -1;
+        toggle.setAttribute("aria-label", `Toggle ${item.title}`);
+        element.prepend(toggle);
         const group = dom.createElement("ul");
         group.setAttribute("role", "group");
-        group.hidden = true;
-        view.group = group;
+        view.branch = { group, toggle };
+        setExpanded(view, { expanded: false });
         view.children = buildNodes(item.children, group, view);
         element.append(group);
       }
@@ -103,7 +102,7 @@ export function renderOutlineTree(options: {
   const rootNodes = buildNodes(items, tree, null);
   container.replaceChildren(tree);
 
-  const isExpanded = (node: OutlineNodeView) => node.group !== null && !node.group.hidden;
+  const isExpanded = (node: OutlineNodeView) => node.branch !== null && !node.branch.group.hidden;
 
   function visibleNodes(): OutlineNodeView[] {
     const visible: OutlineNodeView[] = [];
@@ -124,10 +123,13 @@ export function renderOutlineTree(options: {
     next.element.focus();
   }
 
-  function setExpanded(node: OutlineNodeView, expanded: boolean) {
-    if (!node.group) return;
+  function setExpanded(node: OutlineNodeView, { expanded }: { expanded: boolean }) {
+    if (!node.branch) return;
+    const { group, toggle } = node.branch;
     node.element.setAttribute("aria-expanded", String(expanded));
-    node.group.hidden = !expanded;
+    toggle.setAttribute("aria-expanded", String(expanded));
+    toggle.textContent = expanded ? "▾" : "▸";
+    group.hidden = !expanded;
   }
 
   function activateNode(node: OutlineNodeView) {
@@ -136,7 +138,7 @@ export function renderOutlineTree(options: {
     node.element.setAttribute("aria-selected", "true");
     if (node.item.pageNumber !== null) onSelectPage(node.item.pageNumber);
     else if (node.item.externalUrl !== null) onOpenExternalUrl?.(node.item.externalUrl);
-    else if (node.children.length > 0) setExpanded(node, !isExpanded(node));
+    else if (node.branch) setExpanded(node, { expanded: !isExpanded(node) });
   }
 
   function nodeFromTarget(target: EventTarget | null): OutlineNodeView | null {
@@ -148,6 +150,7 @@ export function renderOutlineTree(options: {
 
   function handleKeyDown(event: KeyboardEvent) {
     const node = nodeFromTarget(event.target) ?? focusedNode;
+    if (event.target === node?.branch?.toggle && (event.key === "Enter" || event.key === " ")) return;
     if (!node || !["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft", "Enter", " "].includes(event.key)) return;
     event.preventDefault();
 
@@ -157,10 +160,10 @@ export function renderOutlineTree(options: {
       if (target) focusNode(target);
     } else if (event.key === "ArrowRight") {
       if (node.children.length === 0) return;
-      if (!isExpanded(node)) setExpanded(node, true);
+      if (!isExpanded(node)) setExpanded(node, { expanded: true });
       else if (node.children[0]) focusNode(node.children[0]);
     } else if (event.key === "ArrowLeft") {
-      if (isExpanded(node)) setExpanded(node, false);
+      if (isExpanded(node)) setExpanded(node, { expanded: false });
       else if (node.parent) focusNode(node.parent);
     } else {
       activateNode(node);
@@ -171,7 +174,8 @@ export function renderOutlineTree(options: {
     const node = nodeFromTarget(event.target);
     if (!node) return;
     focusNode(node);
-    activateNode(node);
+    if (event.target === node.branch?.toggle) setExpanded(node, { expanded: !isExpanded(node) });
+    else activateNode(node);
   }
 
   tree.addEventListener("keydown", handleKeyDown);

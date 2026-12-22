@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import type { LoadedPdfDocument, PdfAnnotationRecord } from "../document/pdf-loader.ts";
 import { extractPageLinks, validateExternalLinkUrl } from "./links.ts";
 
@@ -11,7 +11,7 @@ function fakeDocument(
     async getPage(pageNumber) {
       return {
         pageNumber,
-        getViewport: () => ({ width: 100, height: 100, scale: 1, rotation: 0 }),
+        getViewport: () => ({ width: 100, height: 100, scale: 1, rotation: 0, transform: [1, 0, 0, -1, 0, 100] }),
         render: () => ({ promise: Promise.resolve(), cancel() {} }),
         getTextItems: async () => [],
         getAnnotations: async () => annotations,
@@ -68,4 +68,13 @@ test("Rule: valid https/http and internal page links resolve accurately", async 
     { kind: "external", rect: [1, 2, 3, 4], url: "http://example.org/" },
     { kind: "internal", rect: [5, 6, 7, 8], targetPageNumber: 3 },
   ]);
+});
+
+test("a link destination lookup failure is reported and reaches the caller", async () => {
+  const document = fakeDocument([{ id: "link", subtype: "Link", rect: [0, 0, 5, 5], destination: "part" }], {});
+  const cause = new Error("Document closed");
+  document.resolveDestinationPageNumber = async () => { throw cause; };
+  using report = vi.spyOn(console, "error").mockImplementation(() => {});
+  await expect(extractPageLinks({ document, pageNumber: 1 })).rejects.toBe(cause);
+  expect(report).toHaveBeenCalledWith("pdf.destination_resolution_failed", cause);
 });

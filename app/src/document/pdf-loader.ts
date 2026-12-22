@@ -19,7 +19,13 @@ export interface PdfOutlineNode {
 }
 
 interface ViewportOptions { scale: number; rotation?: number }
-export interface PdfPageViewport { width: number; height: number; scale: number; rotation: number }
+export interface PdfPageViewport {
+  width: number;
+  height: number;
+  scale: number;
+  rotation: number;
+  transform: readonly number[];
+}
 export interface PdfRenderHandle { promise: Promise<void>; cancel(): void }
 
 export interface PdfTextItem {
