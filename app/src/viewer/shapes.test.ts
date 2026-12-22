@@ -3,17 +3,16 @@ import { placeShape, shapeNames } from "./shapes.ts";
 
 const page = [10, 20, 400, 600] as const;
 
-test("Rule: every shape sits round the point it was placed at, inside its box", () => {
+test("Rule: every shape sits round the point it was placed at, in a box that just holds its ink", () => {
   for (const shape of shapeNames) {
-    const { points, rect: [left, bottom, right, top], thickness } = placeShape({ shape, x: 200, y: 300, rotation: 0, page });
+    const { points, rect, thickness } = placeShape({ shape, x: 200, y: 300, rotation: 0, page });
+    const [left, bottom, right, top] = rect;
     expect((left! + right!) / 2, shape).toBeCloseTo(200, -1);
     expect((bottom! + top!) / 2, shape).toBeCloseTo(300, -1);
-    for (const line of points) for (let index = 0; index < line.length; index += 2) {
-      expect(line[index]! - thickness / 2).toBeGreaterThanOrEqual(left!);
-      expect(line[index]! + thickness / 2).toBeLessThanOrEqual(right!);
-      expect(line[index + 1]! - thickness / 2).toBeGreaterThanOrEqual(bottom!);
-      expect(line[index + 1]! + thickness / 2).toBeLessThanOrEqual(top!);
-    }
+    const places = points.flatMap((line) => [...line]);
+    const [across, up] = [0, 1].map((side) => places.filter((_, index) => index % 2 === side)) as [number[], number[]];
+    const ink = [Math.min(...across) - thickness / 2, Math.min(...up) - thickness / 2, Math.max(...across) + thickness / 2, Math.max(...up) + thickness / 2];
+    expect(ink, shape).toEqual(rect.map((side) => expect.closeTo(side)));
   }
 });
 

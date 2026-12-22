@@ -2,12 +2,8 @@
 import { AnnotationEditorLayer, AnnotationEditorType } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { EventBus, PDFPageView } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { middleOf, openPages, text, tick } from "./marks-fixture.ts";
-import type { NewMark } from "./marks.ts";
+import { measureLetters, middleOf, openPages, settled, signature, text, tick } from "./marks-fixture.ts";
 import { shapeNames } from "./shapes.ts";
-
-/** pdf.js moves the keyboard and puts its buttons beside a mark a moment later. */
-const settled = () => new Promise((resolve) => { setTimeout(resolve); });
 
 test("Rule: from the keyboard every shape goes to the middle of what's on screen of the page", async () => {
   for (const shape of shapeNames) {
@@ -24,8 +20,6 @@ test("Rule: from the keyboard every shape goes to the middle of what's on screen
 // Each click is at 50 across and 100 down from the corner the reader sees at the top left. These are its places on the page.
 const at = { clientX: 50, clientY: -100, bubbles: true };
 const places = { "": [60, 320], "/Rotate 90": [110, 70], "/Rotate 180": [160, 120], "/Rotate 270": [110, 370], "/UserUnit 2": [35, 370] };
-const edges = [new Float32Array([0, 0, 10, 0, 10, 10, 0, 10, 0, 0])];
-const signature: NewMark = { kind: "ink", ink: { edges, width: 10, height: 10 }, height: 20, colour: "#0000cc", description: "Signature" };
 function expectMiddleAt(rect: number[], place: number[], message: string): void {
   middleOf(rect).forEach((middle, side) => expect(Math.abs(middle - place[side]!), message).toBeLessThanOrEqual(1));
 }
@@ -202,14 +196,7 @@ test("Rule: Undo, Redo and Delete wait for the page on screen, so that a mark is
 test("Rule: typed words keep their size in the saved copy, also when their page is drawn again or taken away before they are done", async () => {
   const { marks, manager, eventBus, draw, saved } = await openPages();
   const { div, remove } = await draw();
-  /** Half as wide as high, as a browser's letters are, and without a size on a page that isn't shown. */
-  const measure = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-    if (!this.isConnected || this.closest("[hidden]")) return new DOMRect();
-    const [, points] = /^calc\((\d+)px/.exec(this.querySelector<HTMLElement>(".internal")?.style.fontSize ?? "") ?? [];
-    const scale = Number(this.closest<HTMLElement>(".annotationEditorLayer")?.style.getPropertyValue("--total-scale-factor"));
-    return new DOMRect(0, 0, (this.textContent.length * Number(points) * scale) / 2, Number(points) * scale);
-  });
-  onTestFinished(() => measure.mockRestore());
+  measureLetters();
   async function type(words: string): Promise<void> {
     await marks.addInView(text);
     await settled();
@@ -221,6 +208,7 @@ test("Rule: typed words keep their size in the saved copy, also when their page 
   div.hidden = true;
   eventBus.dispatch("scalechanging", { scale: 3 });
   expect(sizes()).toEqual([["Ada", 18, 12]]);
+  await settled();
   marks.undo();
   expect(sizes()).toEqual([]);
   marks.redo();
@@ -232,27 +220,6 @@ test("Rule: typed words keep their size in the saved copy, also when their page 
   remove();
   expect(sizes()).toEqual([["Ada", 18, 12], ["Lovelace", 48, 12]]);
   expect(document.querySelectorAll("body > .annotationEditorLayer")).toHaveLength(0);
-});
-
-test("Rule: only marks are pasted on a page, as one step to undo, and the pasted mark has the keyboard", async () => {
-  const { marks, manager, draw, saved, undoSteps } = await openPages();
-  await draw();
-  await marks.addInView(tick);
-  const copied = JSON.stringify([[...manager.getEditors(0)][0].serialize(true)]);
-  const paste = (type: string, target: Element = document.body) => {
-    const items = [{ type, getAsFile: () => new File([], "photo.png", { type }) }];
-    const event = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: { types: [type], items, getData: () => copied } });
-    target.dispatchEvent(event);
-    return event.defaultPrevented;
-  };
-  const field = document.createElement("input");
-  document.body.append(field);
-  expect(paste("image/png")).toBe(false);
-  expect(paste("application/pdfjs", field)).toBe(false);
-  expect(paste("application/pdfjs")).toBe(true);
-  await vi.waitFor(() => expect(saved()).toHaveLength(2));
-  await vi.waitFor(() => expect(document.activeElement).toBe([...manager.getEditors(0)][1].div));
-  expect(undoSteps()).toBe(2);
 });
 
 test("Rule: typed text starts where the person clicks, and opens its box in the middle of the view from the keyboard", async () => {
@@ -309,9 +276,9 @@ test("Rule: only a mark's own keys, copy and cut are for pdf.js, and Escape from
   const button = document.createElement("button");
   document.body.append(button);
   const send = (target: Element, event: Event) => { target.dispatchEvent(event); return event.defaultPrevented; };
-  const copy = () => Object.assign(new Event("copy", { bubbles: true, cancelable: true }), { clipboardData: { setData: vi.fn() } });
-  expect(send(button, copy())).toBe(false);
-  expect(send(editor.div, copy())).toBe(true);
+  const take = (name: "copy" | "cut") => Object.assign(new Event(name, { bubbles: true, cancelable: true }), { clipboardData: { setData: vi.fn() } });
+  expect([send(button, take("copy")), send(button, take("cut"))]).toEqual([false, false]);
+  expect(send(editor.div, take("copy"))).toBe(true);
   send(button, new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }));
   expect(saved()).toHaveLength(1);
   // In a dialog the browser closes the dialog with it, unless somebody else has taken the key.

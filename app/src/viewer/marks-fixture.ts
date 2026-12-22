@@ -19,6 +19,28 @@ function twoPages(more = ""): Uint8Array {
 
 export const tick: NewMark = { kind: "shape", shape: "tick", colour: "#cc0000" };
 export const text: NewMark = { kind: "text", size: 12, colour: "#000000" };
+const square = [new Float32Array([0, 0, 10, 0, 10, 10, 0, 10, 0, 0])];
+export const signature: NewMark = { kind: "ink", ink: { edges: square, width: 10, height: 10 }, height: 20, colour: "#0000cc", description: "Signature" };
+
+/** pdf.js moves the keyboard and puts its buttons beside a mark a moment later, with one timer that starts another. */
+export async function settled(): Promise<void> {
+  for (let round = 0; round < 4; round += 1) await new Promise((resolve) => { setTimeout(resolve); });
+}
+
+export function press(key: string, more: KeyboardEventInit = {}): void {
+  document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...more }));
+}
+
+/** Letters half as wide as high, as a browser's are about, and without a size on a page that isn't shown. */
+export function measureLetters(): void {
+  const measure = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (!this.isConnected || this.closest("[hidden]")) return new DOMRect();
+    const [, points] = /^calc\((\d+)px/.exec(this.querySelector<HTMLElement>(".internal")?.style.fontSize ?? "") ?? [];
+    const scale = Number(this.closest<HTMLElement>(".annotationEditorLayer")?.style.getPropertyValue("--total-scale-factor"));
+    return new DOMRect(0, 0, (this.textContent.length * Number(points) * scale) / 2, Number(points) * scale);
+  });
+  onTestFinished(() => measure.mockRestore());
+}
 
 // pdf.js reads the space round typed text from its style sheet, which isn't here.
 document.documentElement.style.setProperty("--freetext-padding", "0px");
@@ -33,7 +55,7 @@ export async function openPages(more?: string) {
   const scroller = document.createElement("div");
   document.body.replaceChildren(scroller);
   // The window shows the lower left quarter of a page.
-  vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 200));
+  scroller.getBoundingClientRect = () => new DOMRect(0, 0, 100, 200);
   let wanted = 0;
   const viewer = {
     currentPageNumber: 1,
@@ -69,21 +91,21 @@ export async function openPages(more?: string) {
     const viewport = pdfPage.getViewport({ scale: 1, dontFlip: true });
     const annotationLayer = new AnnotationLayer({ div: document.createElement("div"), page: pdfPage, viewport, annotationEditorUIManager: manager } as never);
     await annotationLayer.render({ annotations: await pdfPage.getAnnotations() } as never);
-    vi.spyOn(div, "getBoundingClientRect").mockReturnValue(new DOMRect(0, -200, viewport.width, viewport.height));
+    div.getBoundingClientRect = vi.fn(() => new DOMRect(0, -200, viewport.width, viewport.height));
     const drawLayer = new DrawLayer({ pageIndex: pageNumber - 1 });
     drawLayer.setParent(page);
     const layer = new AnnotationEditorLayer({ uiManager: manager, pageIndex: pageNumber - 1, div, viewport, annotationLayer, drawLayer, l10n: { get: async () => "" } } as never);
     layer.render({ viewport } as never);
     eventBus.dispatch("annotationeditorlayerrendered", { pageNumber });
-    // The viewer, too, takes a page's elements away before its layers end.
-    const remove = () => { page.remove(); layer.destroy(); };
+    // The viewer, too, ends a page's layers before it takes their elements away.
+    const remove = () => { layer.destroy(); page.remove(); };
     // Before its manager, as the viewer does when a PDF closes.
     onTestFinished(remove);
     return { page, div, remove };
   }
   const saved = () => [...manager.getEditors(0), ...manager.getEditors(1)].map((editor) => editor.serialize());
   const undoSteps = () => { let steps = 0; while (marks.getState().canUndo) { marks.undo(); steps += 1; } return steps; };
-  return { marks, manager, pdf, viewer, eventBus, draw, saved, undoSteps };
+  return { marks, manager, pdf, viewer, eventBus, draw, saved, undoSteps, close: () => listeners.abort() };
 }
 
 export const middleOf = ([left, bottom, right, top]: number[]) => [(left! + right!) / 2, (bottom! + top!) / 2].map(Math.round);

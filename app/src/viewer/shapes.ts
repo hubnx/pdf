@@ -24,9 +24,6 @@ const shapes: Record<ShapeName, Shape> = {
   line: { lines: [[[-40, -tilt], [40, tilt]]], thickness: 1.2 },
 };
 
-/** What pdf.js leaves round the ink inside a mark's box, in points at its real size. */
-const room = 3;
-
 /**
  * A shape's lines and box in the page's own coordinates, upright however the page is turned (90, 180 or 270). One that
  * would hang over the page's edge is moved inside, because pdf.js cuts a mark's box off there.
@@ -40,7 +37,7 @@ export function placeShape({ shape, x, y, rotation, page: [left, bottom, right, 
   const turned = lines.map((line) => line.map(turn));
   const reach = (side: 0 | 1) => {
     const places = turned.flat().map((point) => point[side]);
-    return [Math.min(...places) - thickness / 2 - room, Math.max(...places) + thickness / 2 + room] as const;
+    return [Math.min(...places) - thickness / 2, Math.max(...places) + thickness / 2] as const;
   };
   const [[west, east], [south, north]] = [reach(0), reach(1)];
   const [across, up] = [Math.min(right - east, Math.max(left - west, x)), Math.min(top - north, Math.max(bottom - south, y))];

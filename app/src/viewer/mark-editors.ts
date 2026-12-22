@@ -1,13 +1,34 @@
 // pdf.js's mark editors as this app uses them: the parts its own types leave loose, and what a reader would expect of them.
 import { AnnotationEditorUIManager, AnnotationLayer } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { PDFPageView } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
-import { takesWords } from "../keys/takes-words.ts";
 import { parseHexColour } from "../theme/contrast.ts";
 
 interface DrawingOptions { fill?: string; updateProperties(properties: Record<string, string>): void; toSVGProperties(): object }
+/** What pdf.js puts on the clipboard for a mark, in points on its page. */
+export interface MarkCopy {
+  annotationType: number;
+  pageIndex: number;
+  /** Left, bottom, right and top. */
+  rect: readonly number[];
+  color: readonly number[];
+  opacity?: number;
+  thickness?: number;
+  fontSize?: number;
+  value?: string;
+  /** Only signatures have it: whether their paths are the edges of the ink, as all of this app's are. */
+  areContours?: boolean;
+  /** Only drawn marks have it. */
+  paths?: { lines: readonly (readonly (number | null)[])[]; points: readonly (readonly (number | null)[])[] };
+}
 export interface MarkEditor {
   div: HTMLElement;
   parent: { drawLayer: { updateProperties(id: number, properties: object): void } };
+  /** Shares of the page. */
+  x: number;
+  y: number;
+  getPDFRect(): number[];
+  remove(): void;
+  _moveAfterPaste(x: number, y: number): void;
   _drawId: number;
   _drawingOptions: DrawingOptions;
 }
@@ -23,6 +44,7 @@ export interface MarkLayer {
 }
 export interface MarkType {
   _type: string;
+  _INNER_MARGIN?: number;
   _defaultDrawingOptions: { _viewParameters: AnnotationEditorUIManager["viewParameters"] };
   prototype: {
     _drawingOptions: DrawingOptions;
@@ -39,10 +61,8 @@ export const isOnMark = (target: EventTarget | null) => target instanceof Elemen
 
 /** pdf.js saves and copies every signature in black. Its other marks keep their colour; this makes signatures do so. */
 function keepSignatureColours(signature: MarkType["prototype"]): void {
-  if (Object.hasOwn(signature, "keepsColour")) return;
   const { createDrawingOptions, serialize } = signature;
   Object.assign(signature, {
-    keepsColour: true,
     createDrawingOptions(this: MarkType["prototype"], data: { color?: readonly number[] }) {
       createDrawingOptions.call(this, data);
       if (data.color) this._drawingOptions.updateProperties({ fill: toHex(data.color) });
@@ -68,10 +88,8 @@ interface TextBox {
  * measures a copy of the box, at the scale pdf.js counts with.
  */
 function measureWords(box: MarkType["prototype"]): void {
-  if (Object.hasOwn(box, "measuresCopy")) return;
   const { render } = box;
   Object.assign(box, {
-    measuresCopy: true,
     render(this: TextBox) {
       const div = render.call(this);
       div.getBoundingClientRect = () => {
@@ -108,13 +126,27 @@ for (const change of ["undo", "redo", "delete"] as const) {
   prototype[change] = function (this: AnnotationEditorUIManager) { if (this.currentLayer) make.call(this); };
 }
 
+// A picture dropped on a page would become a mark that this app doesn't make. Marks are pasted by pasted-marks.ts.
+Object.assign(prototype, { dragOver() {}, drop() {}, async paste() {} });
+
+const changed = new WeakSet<MarkType>();
+/** pdf.js has one set of types for all PDFs a window opens. */
+function changeType(type: MarkType): void {
+  if (changed.has(type)) return;
+  changed.add(type);
+  if (type._type === "signature") keepSignatureColours(type.prototype);
+  if (type._type === "freetext") measureWords(type.prototype);
+  // pdf.js leaves three pixels round the ink, which are more points the smaller the zoom. A mark at the page's edge would
+  // be pushed inward by each zoom out.
+  if (type._type === "ink" || type._type === "signature") type._INNER_MARGIN = 0;
+}
+
 /** Call it before the first page is drawn. pdf.js opens a text box where the person clicks; `onTextClick` does it instead. */
 export function adaptEditors(manager: AnnotationEditorUIManager, { onTextClick }: { onTextClick: (layer: MarkLayer, event: MouseEvent) => void }): void {
-  const { registerEditorTypes, addLayer, addCommands, copy, cut, paste } = manager;
+  const { registerEditorTypes, addLayer, addCommands, copy, cut } = manager;
   manager.registerEditorTypes = (types: readonly MarkType[]) => {
     for (const type of types) {
-      if (type._type === "signature") keepSignatureColours(type.prototype);
-      if (type._type === "freetext") measureWords(type.prototype);
+      changeType(type);
       // Its lines would keep the zoom of the first PDF this window opened.
       if (type._type === "ink") type._defaultDrawingOptions._viewParameters = manager.viewParameters;
     }
@@ -146,12 +178,13 @@ export function adaptEditors(manager: AnnotationEditorUIManager, { onTextClick }
     try { addCommands.call(manager, step); } finally { isWriting = false; }
   };
 
-  // It takes every copy, cut and paste in the window, and stops the browser's own. Only what's about marks is for it.
-  manager.copy = (event: ClipboardEvent) => { if (isOnMark(event.target)) copy.call(manager, event); };
-  manager.cut = (event: ClipboardEvent) => { if (isOnMark(event.target)) cut.call(manager, event); };
-  manager.paste = async (event: ClipboardEvent) => {
-    if (takesWords(event.target) || !event.clipboardData?.types.includes("application/pdfjs")) return;
-    await paste.call(manager, event);
-    (manager.firstSelectedEditor as MarkEditor | undefined)?.div.focus();
+  // It takes every copy and cut in the window, and stops the browser's own. Only what's about marks is for it.
+  const onMark = (take: (event: ClipboardEvent) => void) => (event: ClipboardEvent) => {
+    if (!isOnMark(event.target)) return;
+    // While a mark is sized by keys one of its handles has the keyboard. Only when that ends does its ink follow its box.
+    (event.target as Element).closest<HTMLElement>(".annotationEditorLayer > div")!.focus();
+    take.call(manager, event);
   };
+  manager.copy = onMark(copy);
+  manager.cut = onMark(cut);
 }

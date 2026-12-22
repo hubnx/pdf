@@ -1,8 +1,10 @@
 // What a person adds to the pages: ink, shapes and text, through pdf.js's own mark editors (mark-editors.ts).
 import { AnnotationEditorType, type AnnotationEditorUIManager } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { EventBus, PDFViewer } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
+import { takesWords } from "../keys/takes-words.ts";
 import "./marks.css";
-import { adaptEditors, isOnMark, toRgb, type MarkLayer } from "./mark-editors.ts";
+import { adaptEditors, isOnMark, toRgb, type MarkCopy, type MarkLayer } from "./mark-editors.ts";
+import { pasteMarks, readCopies } from "./pasted-marks.ts";
 import { placeShape, type ShapeName } from "./shapes.ts";
 
 /** Drawn, typed or photographed ink: the edges of its strokes, in a box of `width` by `height`. */
@@ -86,9 +88,7 @@ export function createMarks({ viewer, eventBus, scroller, signal, onChange }: {
       const [left, top] = [(pageAcross - width * size) / 2, (pageDown - height * size) / 2];
       const curves = edges.map((points) => ({ points: points.map((place, index) => place * size + (index % 2 === 0 ? left : top)) }));
       const lines = { curves, width: pageAcross, height: pageDown };
-      // The three points it leaves above and below the ink. On a page turned on its side it takes them for a share of the other side.
-      const room = rotation % 180 === 0 ? 3 : (3 * pageDown) / pageAcross;
-      const editor = layer.createAndAddNewEditor(point, true, { signatureData: { lines, mustSmooth: false, areContours: true, description, uuid: null, heightInPage: height * size + 2 * room } });
+      const editor = layer.createAndAddNewEditor(point, true, { signatureData: { lines, mustSmooth: false, areContours: true, description, uuid: null, heightInPage: height * size } });
       editor._drawingOptions.updateProperties({ fill: mark.colour });
       editor.parent.drawLayer.updateProperties(editor._drawId, editor._drawingOptions.toSVGProperties());
       return;
@@ -136,6 +136,14 @@ export function createMarks({ viewer, eventBus, scroller, signal, onChange }: {
     return undefined;
   }
 
+  /** Puts marks from the clipboard on the page on screen. A PDF that has just been opened isn't in a mode for marks yet. */
+  async function paste(copies: readonly MarkCopy[]): Promise<void> {
+    const choice = choices;
+    if (mode === AnnotationEditorType.NONE) await setMode(AnnotationEditorType.SIGNATURE);
+    const layer = await layerOnScreen();
+    if (manager && layer && choice === choices) await pasteMarks({ manager, layer, copies });
+  }
+
   /** The middle of what the window shows of a page. */
   function middleOf({ div }: MarkLayer): ScreenPlace {
     const page = div.getBoundingClientRect();
@@ -160,6 +168,10 @@ export function createMarks({ viewer, eventBus, scroller, signal, onChange }: {
   scroller.ownerDocument.addEventListener("keydown", (event) => {
     const isInDialog = event.target instanceof Element && event.target.closest("dialog") !== null;
     if (isInDialog || (event.key !== "Escape" && !isOnMark(event.target))) event.stopPropagation();
+  }, { signal });
+  scroller.ownerDocument.addEventListener("paste", ({ target, clipboardData }) => {
+    const copies = takesWords(target) ? [] : readCopies(clipboardData);
+    if (copies.length > 0) void paste(copies);
   }, { signal });
   scroller.addEventListener("focusin", (event) => {
     if (event.target instanceof Element && event.target.closest(".annotationLayer")) manager?.unselectAll();

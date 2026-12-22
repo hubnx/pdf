@@ -6,3 +6,16 @@
 .annotationLayer { z-index: 0; }
 /* While a tool waits for its place, a click anywhere on a page belongs to it. */
 .placing-mark .annotationEditorLayer { pointer-events: auto; cursor: crosshair; }
+
+/* The box of a drawn mark ends where its ink does, so its frame and handles stand off it, and a click close by takes it. */
+.annotationEditorLayer > div:is(.inkEditor, .signatureEditor) {
+  &, &.selectedEditor, &:hover:not(.selectedEditor) { border: 0; outline-offset: 2px; }
+  &.selectedEditor { outline: var(--editor-selection-outline); }
+  &:hover:not(.selectedEditor) { outline: var(--hover-outline); }
+  &:is(.selectedEditor, :hover:not(.selectedEditor))::before { border: 0; }
+  &::after { content: ""; position: absolute; inset: -4px; }
+  > .resizers { inset: -3px; }
+}
+@media (pointer: coarse) {
+  .annotationEditorLayer > div:is(.inkEditor, .signatureEditor)::after { inset: -12px; }
+}
