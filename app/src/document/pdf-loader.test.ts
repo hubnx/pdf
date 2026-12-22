@@ -15,10 +15,13 @@ const encryption = `<< /Filter /Standard /V 5 /R 6 /Length 256 /P -4
 /U <84c0fcd32126a2c16deb285b27448000f87b40f9d859a6fae6d670ed5e01c5f51e073f4ba2a18edb859607ce436346fe>
 /UE <7edfe5b3b80891bb0eefc2d554bd8642d980d19adb482d6243207dca35cdb340> >>`;
 
-function onePagePdf(encryptionDictionary?: string) {
+function onePagePdf({ encryptionDictionary, catalogFragment = "" }: {
+  encryptionDictionary?: string;
+  catalogFragment?: string;
+} = {}) {
   let pdf = "%PDF-1.7\n";
   const objects = [
-    "<< /Type /Catalog /Pages 2 0 R >>",
+    `<< /Type /Catalog /Pages 2 0 R ${catalogFragment} >>`,
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 200] /Resources << >> >>",
   ];
@@ -57,6 +60,21 @@ test("valid PDF bytes open without detaching the caller's buffer and pages are o
   } finally {
     await document.destroy();
   }
+});
+
+test("a lowercase Roman page label reaches the caller as i", async ({ onTestFinished }) => {
+  const bytes = onePagePdf({ catalogFragment: "/PageLabels << /Nums [0 << /S /r >>] >>" });
+  const document = await openPdfDocument({ bytes });
+  onTestFinished(() => document.destroy());
+
+  expect(await document.getPageLabels?.()).toEqual(["i"]);
+});
+
+test("a PDF without page labels returns null", async ({ onTestFinished }) => {
+  const document = await openPdfDocument({ bytes: onePagePdf() });
+  onTestFinished(() => document.destroy());
+
+  expect(await document.getPageLabels?.()).toBeNull();
 });
 
 test("opening a Node Buffer leaves the caller's bytes intact", async () => {
@@ -102,7 +120,7 @@ test("empty, non-PDF and oversized inputs fail before parsing", async () => {
 });
 
 test("password failures have typed errors that never echo the password", async () => {
-  const bytes = onePagePdf(encryption);
+  const bytes = onePagePdf({ encryptionDictionary: encryption });
   await expect(openPdfDocument({ bytes })).rejects.toThrow(PdfPasswordRequiredError);
   const password = "wrong-secret";
   const failure = openPdfDocument({ bytes, password });

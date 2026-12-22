@@ -57,6 +57,7 @@ export interface LoadedPdfPage {
 
 export interface LoadedPdfDocument {
   pageCount: number;
+  getPageLabels?(): Promise<readonly string[] | null>;
   getPage(pageNumber: number): Promise<LoadedPdfPage>;
   getOutline(): Promise<readonly PdfOutlineNode[]>;
   resolveDestinationPageNumber(destination: unknown): Promise<number | null>;
@@ -95,14 +96,19 @@ function outline(nodes: Awaited<ReturnType<PDFDocumentProxy["getOutline"]>>): Pd
     ({ title, destination: dest, url: url ?? null, items: outline(items) }));
 }
 
+export function assertPageInRange(pageNumber: number, pageCount: number): void {
+  if (!Number.isInteger(pageNumber) || pageNumber < 1 || pageNumber > pageCount) {
+    throw new RangeError("Page number is outside this PDF.");
+  }
+}
+
 function wrapDocument(pdf: PDFDocumentProxy): LoadedPdfDocument {
   const pageCount = pdf.numPages;
   return {
     pageCount,
+    getPageLabels: () => pdf.getPageLabels(),
     async getPage(pageNumber) {
-      if (!Number.isInteger(pageNumber) || pageNumber < 1 || pageNumber > pageCount) {
-        throw new RangeError("Page number is outside this PDF.");
-      }
+      assertPageInRange(pageNumber, pageCount);
       return wrapPage(await pdf.getPage(pageNumber));
     },
     async getOutline() {
