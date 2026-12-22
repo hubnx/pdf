@@ -1,14 +1,21 @@
-// Marks from the clipboard, in the form in which pdf.js copies them. They go on a page together, whole, and beside the marks
+// Marks on their way to the clipboard and from it, in pdf.js's own form. They go on a page together, whole, and beside the marks
 // they were copied from. pdf.js itself moves each by its own size, cuts off ink that lies outside the page, as it can when
 // it's from a larger one, and at a mark it can't read it stops, with the ink of those before it on the screen only.
-import { AnnotationEditorType, MathClamp, type AnnotationEditorUIManager } from "pdfjs-dist/legacy/build/pdf.mjs";
-import type { MarkCopy, MarkEditor, MarkLayer } from "./mark-editors.ts";
+import { AnnotationEditorType, AnnotationEditorUIManager, MathClamp } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { focusMarks, type MarkCopy, type MarkEditor, type MarkLayer } from "./mark-editors.ts";
 
 type PageBox = MarkLayer["viewport"]["rawDims"];
 
 const { FREETEXT, INK, SIGNATURE } = AnnotationEditorType;
 /** Other PDF viewers copy marks in the same way, also highlights and pictures. */
 const ownTypes = new Set([FREETEXT, INK, SIGNATURE]);
+
+const { copy } = AnnotationEditorUIManager.prototype;
+// pdf.js would take every copy, cut and paste in the window that it hears of, and it hears of none while the text cursor is in
+// the page's words. So marks.ts listens in its place.
+Object.assign(AnnotationEditorUIManager.prototype, { copy() {}, cut() {}, async paste() {} });
+/** Puts the selected marks on the clipboard. */
+export const copyMarks = (manager: AnnotationEditorUIManager, event: ClipboardEvent): void => copy.call(manager, event);
 
 /** The marks on the clipboard that this app can show. Any website may have put something there. */
 export function readCopies(clipboardData: DataTransfer | null): MarkCopy[] {
@@ -84,7 +91,7 @@ export async function pasteMarks({ manager, layer, copies }: { manager: Annotati
       for (const mark of marks) layer.addOrRebuild(mark);
       // Some select themselves as they come.
       marks.forEach((mark, index) => (index === 0 ? manager.setSelected(mark as never) : manager.toggleSelected(mark as never)));
-      marks[0]!.div.focus();
+      focusMarks(marks);
     },
     undo() { for (const mark of marks) mark.remove(); },
     mustExec: true,

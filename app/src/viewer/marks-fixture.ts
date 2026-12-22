@@ -27,8 +27,9 @@ export async function settled(): Promise<void> {
   for (let round = 0; round < 4; round += 1) await new Promise((resolve) => { setTimeout(resolve); });
 }
 
-export function press(key: string, more: KeyboardEventInit = {}): void {
-  document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...more }));
+/** Answers whether the browser would go on with what the key does by itself. */
+export function press(key: string, more: KeyboardEventInit = {}): boolean {
+  return document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...more }));
 }
 
 /** Letters half as wide as high, as a browser's are about, and without a size on a page that isn't shown. */

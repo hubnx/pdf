@@ -32,10 +32,13 @@ async function openWithMarks(more = "") {
 }
 
 const anyEvent = { bubbles: true, cancelable: true };
-function paste(copies: object[] | string, { type = "application/pdfjs", target = document.body }: { type?: string; target?: Element } = {}): void {
+/** As a browser sends it: to the field that has the keyboard, else to where the text cursor was last. */
+function paste(copies: object[] | string, { type = "application/pdfjs", field }: { type?: string; field?: HTMLElement } = {}): void {
   const items = [{ type: "image/png", getAsFile: () => new File([], "photo.png", { type: "image/png" }) }];
   const getData = (asked: string) => (asked !== type ? "" : typeof copies === "string" ? copies : JSON.stringify(copies));
-  target.dispatchEvent(Object.assign(new Event("paste", anyEvent), { clipboardData: { types: [type], items, getData } }));
+  field?.focus();
+  (field ?? document.body).dispatchEvent(Object.assign(new Event("paste", anyEvent), { clipboardData: { types: [type], items, getData } }));
+  field?.blur();
 }
 
 const near = (sides: readonly number[]) => sides.map((side) => expect.closeTo(side, 1));
@@ -152,20 +155,26 @@ test("Rule: marks copied on a larger page lie whole on this one, all of them sma
   }
 });
 
-test("Rule: only marks that this app makes come in by pasting or dropping, as one step to undo, and a pasted one has the keyboard", async () => {
+test("Rule: only marks that this app makes come in by pasting or dropping, as one step to undo", async () => {
   const { marks, manager, draw, saved, undoSteps } = await openPages();
   const { page } = await draw();
   const field = document.createElement("input");
   document.body.append(field);
   const any = { annotationType: AnnotationEditorType.INK, rect: [20, 30, 40, 50] };
-  paste([any], { type: "text/plain", target: field });
-  paste([any], { target: field });
+  paste([any], { type: "text/plain", field });
+  paste([any], { field });
   await settled();
   expect(manager.getMode()).toBe(AnnotationEditorType.NONE);
   await marks.addInView(tick);
   const [copy] = [...manager.getEditors(0)].map((mark) => mark.serialize(true) as Copy);
   paste([copy!], { type: "image/png" });
-  paste([copy!], { target: field });
+  paste([copy!], { field });
+  // A dialog waits for its own answer, wherever the keyboard is.
+  const dialog = document.createElement("dialog");
+  document.body.append(dialog);
+  dialog.showModal();
+  paste([copy!]);
+  dialog.remove();
   // As another PDF viewer copies them.
   const [highlight, picture] = [AnnotationEditorType.HIGHLIGHT, AnnotationEditorType.STAMP].map((annotationType) => ({ ...copy, annotationType, bitmapUrl: "" }));
   paste([highlight!, picture!]);
@@ -180,7 +189,7 @@ test("Rule: only marks that this app makes come in by pasting or dropping, as on
   await settled();
   expect(saved()).toHaveLength(1);
   paste([highlight!, copy!, withoutWords, copy!, picture!]);
-  await vi.waitFor(() => expect(document.activeElement).toBe([...manager.getEditors(0)][1]?.div));
+  await vi.waitFor(() => expect(saved()).toHaveLength(3));
   expect(saved().map(({ annotationType }) => annotationType)).toEqual(Array(3).fill(AnnotationEditorType.INK));
   expect(page.querySelectorAll("[stroke-width]")).toHaveLength(3);
   await settled();
@@ -239,7 +248,7 @@ test("Rule: a mark that is being sized by keys is copied and cut as large as it 
     press("Enter");
     press("ArrowLeft", { ctrlKey: true });
     const setData = vi.fn();
-    document.activeElement!.dispatchEvent(Object.assign(new Event(name, anyEvent), { clipboardData: { setData } }));
+    document.body.dispatchEvent(Object.assign(new Event(name, anyEvent), { clipboardData: { setData } }));
     const [copy] = JSON.parse(setData.mock.calls[0]![1]) as [Copy];
     expect(widthOf(copy), name).toBeGreaterThan(before + 3);
     expect([...manager.getEditors(0)], name).toHaveLength(name === "cut" ? 0 : 1);

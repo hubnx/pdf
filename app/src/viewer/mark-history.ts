@@ -3,7 +3,7 @@
 import { AnnotationEditorLayer, AnnotationEditorType, AnnotationEditorUIManager, DrawLayer, FeatureTest } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { PDFViewer } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 import { takesWords } from "../keys/takes-words.ts";
-import { isOnMark, type MarkCopy, type MarkEditor, type MarkLayer } from "./mark-editors.ts";
+import { focusMarks, isOnMark, type MarkCopy, type MarkEditor, type MarkLayer } from "./mark-editors.ts";
 
 /** A mark as it was. It stays the same object in every step in which it doesn't change. */
 interface KeptMark { copy: MarkCopy; box: Pick<MarkEditor, "x" | "y" | "width" | "height"> }
@@ -192,7 +192,7 @@ export function keepHistory({ manager, viewer, scroller, signal, layerOnScreen, 
     const back = [...marks].flatMap(([editor, kept]) => (kept && editor.parent && changed.has(kept) ? [editor] : []));
     for (const editor of back) manager.toggleSelected(editor as never);
     back[0]?.div.scrollIntoView({ block: "nearest" });
-    if (hadKeyboard) (back.length === 1 ? back[0]!.div : scroller).focus();
+    if (hadKeyboard) { if (back.length > 0) focusMarks(back); else scroller.focus(); }
   }
 
   async function go(by: 1 | -1): Promise<void> {

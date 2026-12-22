@@ -3,9 +3,9 @@ import { AnnotationEditorType, type AnnotationEditorUIManager } from "pdfjs-dist
 import type { EventBus, PDFViewer } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 import { takesWords } from "../keys/takes-words.ts";
 import "./marks.css";
-import { adaptEditors, isOnMark, toRgb, type MarkCopy, type MarkLayer } from "./mark-editors.ts";
+import { adaptEditors, isForMarks, toRgb, type MarkCopy, type MarkLayer } from "./mark-editors.ts";
 import { keepHistory, type MarkHistory } from "./mark-history.ts";
-import { pasteMarks, readCopies } from "./pasted-marks.ts";
+import { copyMarks, pasteMarks, readCopies } from "./pasted-marks.ts";
 import { placeShape, type ShapeName } from "./shapes.ts";
 
 /** Drawn, typed or photographed ink: the edges of its strokes, in a box of `width` by `height`. */
@@ -166,10 +166,26 @@ export function createMarks({ viewer, eventBus, scroller, signal, onChange }: {
   // doing. In a dialog Escape is the dialog's.
   scroller.ownerDocument.addEventListener("keydown", (event) => {
     const isInDialog = event.target instanceof Element && event.target.closest("dialog") !== null;
-    if (isInDialog || (event.key !== "Escape" && !isOnMark(event.target))) event.stopPropagation();
+    if (isInDialog || (event.key !== "Escape" && !isForMarks(manager, event.target))) event.stopPropagation();
   }, { signal });
-  scroller.ownerDocument.addEventListener("paste", ({ target, clipboardData }) => {
-    const copies = takesWords(target) ? [] : readCopies(clipboardData);
+  // A browser sends a copy, a cut or a paste to where the text cursor was last, which can be another mark or the page's
+  // words. What has the keyboard says what it's about.
+  const { ownerDocument } = scroller;
+  for (const name of ["copy", "cut"] as const) {
+    ownerDocument.addEventListener(name, (event) => {
+      const { activeElement } = ownerDocument;
+      if (!manager || !isForMarks(manager, activeElement) || takesWords(activeElement)) return;
+      // pdf.js's page would put the selected words of its own on the clipboard.
+      event.stopPropagation();
+      // While a mark is sized by keys one of its handles has the keyboard. Only when that ends does its ink follow its box.
+      activeElement!.closest<HTMLElement>(".annotationEditorLayer > div")?.focus();
+      copyMarks(manager, event);
+      if (name === "cut") manager.delete();
+    }, { capture: true, signal });
+  }
+  ownerDocument.addEventListener("paste", ({ clipboardData }) => {
+    const isForWords = takesWords(ownerDocument.activeElement) || ownerDocument.querySelector("dialog[open]") !== null;
+    const copies = isForWords ? [] : readCopies(clipboardData);
     if (copies.length > 0) void paste(copies);
   }, { signal });
   scroller.addEventListener("focusin", (event) => {

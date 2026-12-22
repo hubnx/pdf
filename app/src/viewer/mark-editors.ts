@@ -2,6 +2,7 @@
 import { AnnotationEditorUIManager, AnnotationLayer } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { PDFPageView } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 import { parseHexColour } from "../theme/contrast.ts";
+import { sizeFlatInk } from "./flat-ink.ts";
 
 interface DrawingOptions { fill?: string; updateProperties(properties: Record<string, string>): void; toSVGProperties(): object }
 /** What pdf.js puts on the clipboard for a mark, in points on its page. */
@@ -22,8 +23,9 @@ export interface MarkCopy {
 }
 export interface MarkEditor {
   div: HTMLElement;
+  isSelected: boolean;
   /** Null while the mark's page is off screen. */
-  parent: { drawLayer: { updateProperties(id: number, properties: object): void } } | null;
+  parent: { div: HTMLElement; drawLayer: { updateProperties(id: number, properties: object): void } } | null;
   isAttachedToDOM: boolean;
   /** Shares of the page. */
   x: number;
@@ -36,6 +38,8 @@ export interface MarkEditor {
   setParent(parent: null): void;
   /** Only drawn marks have it. */
   onScaleChanging?(): void;
+  /** Whether it's a line or a dot. Only drawn marks have it (flat-ink.ts). */
+  readonly isFlat?: boolean;
   remove(): void;
   _moveAfterPaste(x: number, y: number): void;
   _drawId: number;
@@ -67,6 +71,12 @@ export const toRgb = (hex: string) => { const { red, green, blue } = parseHexCol
 const toHex = (rgb: readonly number[]) => `#${rgb.map((value) => value.toString(16).padStart(2, "0")).join("")}`;
 
 export const isOnMark = (target: EventTarget | null) => target instanceof Element && target.closest(".annotationEditorLayer > div") !== null;
+/** Whether what a person does with the keyboard there is about marks: on one, or on their layer, which has it while several are selected. */
+export const isForMarks = (manager: AnnotationEditorUIManager | undefined, target: EventTarget | null): boolean =>
+  isOnMark(target) || (target instanceof Element && target.matches(".annotationEditorLayer") && manager?.hasSelection === true);
+
+/** With the keyboard on one of several selected marks, pdf.js would unselect the others. So their page has it. */
+export function focusMarks(marks: readonly MarkEditor[]): void { (marks.length > 1 ? marks[0]!.parent : marks[0])?.div.focus(); }
 
 /** pdf.js saves and copies every signature in black. Its other marks keep their colour; this makes signatures do so. */
 function keepSignatureColours(signature: MarkType["prototype"]): void {
@@ -121,6 +131,50 @@ function measureWords(box: MarkType["prototype"]): void {
   });
 }
 
+/** pdf.js puts several pasted lines in a text box without measuring it, and saves them with no size. Here the browser types them in. */
+function typePastedWords(text: MarkType["prototype"]): void {
+  Object.assign(text, {
+    editorDivPaste(event: ClipboardEvent) {
+      event.preventDefault();
+      const { ownerDocument } = event.target as Node;
+      const lines = event.clipboardData?.getData("text/plain").split(/\r\n?|\n/) ?? [];
+      lines.forEach((line, index) => {
+        if (index > 0) ownerDocument!.execCommand("insertParagraph");
+        // A browser puts a tab in an element of its own, which pdf.js takes for a line.
+        if (line) ownerDocument!.execCommand("insertText", false, line.replaceAll("\t", " "));
+      });
+    },
+  });
+}
+
+/** In points. pdf.js's own smallest size is 16 pixels, to which a small tick would jump at the first touch of a handle. */
+const smallestMark = 2;
+/** In points. The ink of a line that got shorter than it's thick would turn inside out. */
+const shortestLine = 6;
+/** Of the PDF that was opened last. pdf.js asks its types for the smallest size, not the mark. */
+let latest: AnnotationEditorUIManager;
+/** In pixels. A signature can be lower than that already, and then it stays as it is. */
+function smallestSize(): number {
+  const mark = latest.firstSelectedEditor as MarkEditor;
+  const [left, bottom, right, top] = mark.getPDFRect();
+  return (mark.isFlat ? shortestLine : Math.min(smallestMark, right! - left!, top! - bottom!)) * latest.viewParameters.realScale;
+}
+
+/** At a press on a handle pdf.js selects the mark, but with one of these keys it would unselect it, and size it all the same. */
+function selectByHandle(event: PointerEvent): void {
+  if (!event.shiftKey && !event.ctrlKey && !event.metaKey) return;
+  event.stopPropagation();
+  latest.setSelected(latest.getEditor((event.currentTarget as Element).parentElement!.id)!);
+}
+function sizeWithAnyKey(mark: { makeResizable(): void }): void {
+  const { makeResizable } = mark;
+  mark.makeResizable = function (this: MarkEditor) {
+    makeResizable.call(this);
+    // Handles are made once, and the same function is added once.
+    this.div.querySelector<HTMLElement>(".resizers")?.addEventListener("pointerdown", selectByHandle);
+  };
+}
+
 // What is in a PDF when it's opened stays as it is. pdf.js would let a click move or delete somebody else's signature
 // there, and draws its pages without such marks from the first tool on.
 AnnotationLayer.prototype.getEditableAnnotations = () => [].values();
@@ -141,8 +195,18 @@ function unselectAnywhere(mark: { unselect(): void }): void {
 }
 
 // Space on a mark would open a text box of pdf.js's own look, but here text has its button. A picture dropped on a page would
-// become a mark that this app doesn't make. Marks are pasted by pasted-marks.ts.
-Object.assign(AnnotationEditorUIManager.prototype, { addNewEditorFromKeyboard() {}, dragOver() {}, drop() {}, async paste() {} });
+// become a mark that this app doesn't make. Its copy, cut and paste: pasted-marks.ts.
+Object.assign(AnnotationEditorUIManager.prototype, { addNewEditorFromKeyboard() {}, dragOver() {}, drop() {} });
+
+// pdf.js would also select marks on pages that aren't drawn, where nobody sees what a key then does to them.
+AnnotationEditorUIManager.prototype.selectAll = function (this: AnnotationEditorUIManager) {
+  const layer: MarkLayer | undefined = this.currentLayer;
+  if (!layer) return;
+  this.unselectAll();
+  const marks = [...this.getEditors(layer.pageIndex)] as MarkEditor[];
+  for (const mark of marks) this.toggleSelected(mark as never);
+  focusMarks(marks);
+};
 
 const changed = new WeakSet<MarkType>();
 /** pdf.js has one set of types for all PDFs a window opens. */
@@ -150,9 +214,14 @@ function changeType(type: MarkType): void {
   if (changed.has(type)) return;
   changed.add(type);
   if (type._type === "signature") keepSignatureColours(type.prototype);
+  if (type._type === "ink") sizeFlatInk(type.prototype);
   if (type._type === "freetext") {
     measureWords(type.prototype);
-    unselectAnywhere(Object.getPrototypeOf(type.prototype));
+    typePastedWords(type.prototype);
+    const anyMark = Object.getPrototypeOf(type);
+    unselectAnywhere(anyMark.prototype);
+    sizeWithAnyKey(anyMark.prototype);
+    Object.defineProperty(anyMark, "MIN_SIZE", { get: smallestSize });
   }
   // pdf.js leaves three pixels round the ink, which are more points the smaller the zoom. A mark at the page's edge would
   // be pushed inward by each zoom out.
@@ -161,7 +230,8 @@ function changeType(type: MarkType): void {
 
 /** Call it before the first page is drawn. pdf.js opens a text box where the person clicks; `onTextClick` does it instead. */
 export function adaptEditors(manager: AnnotationEditorUIManager, { onTextClick }: { onTextClick: (layer: MarkLayer, event: MouseEvent) => void }): void {
-  const { registerEditorTypes, addLayer, copy, cut } = manager;
+  latest = manager;
+  const { registerEditorTypes, addLayer } = manager;
   manager.registerEditorTypes = (types: readonly MarkType[]) => {
     for (const type of types) {
       changeType(type);
@@ -190,14 +260,4 @@ export function adaptEditors(manager: AnnotationEditorUIManager, { onTextClick }
     };
     addLayer.call(manager, layer);
   };
-
-  // It takes every copy and cut in the window, and stops the browser's own. Only what's about marks is for it.
-  const onMark = (take: (event: ClipboardEvent) => void) => (event: ClipboardEvent) => {
-    if (!isOnMark(event.target)) return;
-    // While a mark is sized by keys one of its handles has the keyboard. Only when that ends does its ink follow its box.
-    (event.target as Element).closest<HTMLElement>(".annotationEditorLayer > div")!.focus();
-    take.call(manager, event);
-  };
-  manager.copy = onMark(copy);
-  manager.cut = onMark(cut);
 }

@@ -278,7 +278,49 @@ test("Rule: a click while pdf.js is still getting ready for the tool puts it the
   }
 });
 
-test("Rule: only a mark's own keys, copy and cut are for pdf.js, and Escape from anywhere; the rest of the window keeps them", async () => {
+test("Rule: a copy or a cut is about the marks while they have the keyboard, wherever the text cursor was last, and never else", async () => {
+  const { marks, manager, draw, saved } = await openPages();
+  await draw();
+  await marks.addInView(text);
+  const [box] = manager.getEditors(0);
+  const [button, dialog, pageWords] = [document.createElement("button"), document.createElement("dialog"), document.createElement("div")];
+  document.body.append(button, dialog, pageWords);
+  // As pdf.js's page does with its words.
+  const onPageWords = vi.fn((event: Event) => event.stopPropagation());
+  pageWords.addEventListener("copy", onPageWords);
+  /** Whether the app took it. A browser sends it to where the text cursor was last. */
+  const isTaken = (name: "copy" | "cut", cursor: Element) => {
+    const event = Object.assign(new Event(name, { bubbles: true, cancelable: true }), { clipboardData: { setData: vi.fn() } });
+    cursor.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  box.editorDiv.focus();
+  box.editorDiv.textContent = "Ada";
+  expect([isTaken("copy", box.editorDiv), isTaken("cut", box.editorDiv)]).toEqual([false, false]);
+  manager.commitOrRemove();
+  await settled();
+  manager.setSelected(box);
+  for (const element of [button, dialog]) {
+    element.tabIndex = 0;
+    element.focus();
+    expect([isTaken("copy", box.div), isTaken("cut", box.div)]).toEqual([false, false]);
+  }
+  expect(isTaken("copy", pageWords)).toBe(false);
+  expect(onPageWords).toHaveBeenCalledTimes(1);
+  for (const element of [box.editorDiv, box.div]) {
+    element.tabIndex = 0;
+    element.focus();
+    expect(isTaken("copy", pageWords)).toBe(true);
+  }
+  expect(onPageWords).toHaveBeenCalledTimes(1);
+  expect(saved()).toHaveLength(1);
+  expect(isTaken("cut", pageWords)).toBe(true);
+  expect(saved()).toHaveLength(0);
+  // Nothing is selected now.
+  expect(isTaken("copy", document.body)).toBe(false);
+});
+
+test("Rule: only a mark's own keys are for pdf.js, and Escape from anywhere; the rest of the window keeps them", async () => {
   const { marks, manager, draw, saved } = await openPages();
   await draw();
   await marks.addInView(tick);
@@ -286,9 +328,6 @@ test("Rule: only a mark's own keys, copy and cut are for pdf.js, and Escape from
   const button = document.createElement("button");
   document.body.append(button);
   const send = (target: Element, event: Event) => { target.dispatchEvent(event); return event.defaultPrevented; };
-  const take = (name: "copy" | "cut") => Object.assign(new Event(name, { bubbles: true, cancelable: true }), { clipboardData: { setData: vi.fn() } });
-  expect([send(button, take("copy")), send(button, take("cut"))]).toEqual([false, false]);
-  expect(send(editor.div, take("copy"))).toBe(true);
   send(button, new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }));
   expect(saved()).toHaveLength(1);
   // In a dialog the browser closes the dialog with it, unless somebody else has taken the key.
