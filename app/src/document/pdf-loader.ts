@@ -5,12 +5,11 @@ import {
 import {
   InvalidPdfError, PdfIncorrectPasswordError, PdfLoadFailedError, PdfPasswordRequiredError, PdfTooLargeError,
 } from "./pdf-errors.ts";
+import { hasPdfHeader } from "./pdf-header.ts";
+
+export { hasPdfHeader };
 
 export const DEFAULT_MAX_PDF_BYTES = 250 * 1024 * 1024;
-
-export function hasPdfHeader(bytes: Uint8Array): boolean {
-  return String.fromCharCode(...bytes.subarray(0, 1024)).includes("%PDF-");
-}
 
 export interface PdfOutlineNode {
   title: string;

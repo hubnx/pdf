@@ -1,0 +1,25 @@
+import { productName } from "./product.ts";
+
+// Plan (decision 13, How it's built): "English first; the words in one file ready for translation" — "words.ts holds every word shown".
+export const words = Object.freeze({
+  appTitle: productName,
+  skipToContent: "Skip to content",
+  start: Object.freeze({
+    openButton: "Open a PDF",
+    dropPrompt: "Drop a PDF here or open a file — nothing leaves your computer",
+    notPdfError: "Only PDF files can be opened here.",
+    recentHeading: "Recent files",
+    recentEmpty: "No recent files yet",
+    recentStorageError: "Recent files could not be read from browser storage.",
+    removeRecent: "Remove",
+  }),
+  theme: Object.freeze({ label: "Theme", light: "Light", dark: "Dark", system: "System" }),
+  document: Object.freeze({ backToStart: "Start", viewportLabel: "Document", sidePanelLabel: "Tools" }),
+  tabs: Object.freeze({
+    fillAndSign: "Fill & sign",
+    signatures: "Signatures",
+    askOthers: "Ask others",
+    askOthersNotice:
+      "Ask others to sign arrives in Release 2. Everything in Release 1 stays on your computer.",
+  }),
+} as const);
