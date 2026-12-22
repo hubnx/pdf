@@ -172,6 +172,63 @@ importers:
 
   app:
     dependencies:
+      '@fontsource/akaya-kanadaka':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/akaya-telivigala':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/aref-ruqaa':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/baloo-bhaina-2':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/baloo-paaji-2':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/caveat':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/charmonman':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/chilanka':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/dancing-script':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/farsan':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/galada':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/gveret-levin':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/kalam':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/kavivanar':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/ma-shan-zheng':
+        specifier: ^5.3.2
+        version: 5.3.2
+      '@fontsource/mynerve':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/nanum-pen-script':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/yomogi':
+        specifier: ^5.3.2
+        version: 5.3.2
+      '@hubnx/web-parts':
+        specifier: github:hubnx/web-parts#8a81a1fdd1ef181d839763bf50f297f72818f8e6
+        version: https://codeload.github.com/hubnx/web-parts/tar.gz/8a81a1fdd1ef181d839763bf50f297f72818f8e6
       compare-versions:
         specifier: ^6.1.1
         version: 6.1.1
@@ -185,9 +242,15 @@ importers:
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
+      axe-core:
+        specifier: ^4.14.1
+        version: 4.14.1
       happy-dom:
         specifier: ^21.0.4
         version: 21.0.4
+      playwright-core:
+        specifier: 1.64.1
+        version: 1.64.1
       typescript:
         specifier: ^7.1.2
         version: 7.1.2
@@ -239,6 +302,69 @@ importers:
         version: 5.1.2(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.4(@types/node@26.6.12))
 
 packages:
+
+  '@fontsource/akaya-kanadaka@5.3.1':
+    resolution: {integrity: sha512-rvTbw+ro58Aq1xiWu+vIp8sEc2+xDIRisPnmRsiiuQ+YahzK0DKKH1IecAJCg5Unob0pv5QwnEpxUumtgrq9Iw==}
+
+  '@fontsource/akaya-telivigala@5.3.1':
+    resolution: {integrity: sha512-PZoq1h2CeJeh+8s6lXg65HYLc32bd/wc97uMstdsSiIZQYqLXhxFAXGUBneEyZ8SBMnj4rGmHI+cDNVJcox9RQ==}
+
+  '@fontsource/aref-ruqaa@5.3.1':
+    resolution: {integrity: sha512-TMjomTwydG9iY1dUiU5fIeLC2s0Fp0gHA5bqOw0YFqiamRVF0ehJCfWCb51m3DPx3O1pYtZ22pA5JO7pR80Y6g==}
+
+  '@fontsource/baloo-bhaina-2@5.3.1':
+    resolution: {integrity: sha512-QnbyOz9CxJCfs2ZP5WebkSDj7nL0p3HKHsHLu30ONCJqHz8ghvjphRwcMUSk6fgX60z5DfDk0aCmSg8SeZ4gjA==}
+
+  '@fontsource/baloo-paaji-2@5.3.1':
+    resolution: {integrity: sha512-5zhmDS9Ra3iELXV/qesrYwSSBIJD2P0Cxulq0x+cG7kmuJfbacmP3jYt18+a3dMgUptOBImy21c1udPLnN332Q==}
+
+  '@fontsource/caveat@5.3.1':
+    resolution: {integrity: sha512-iLWolDy4/kxYfQBOOfiTDNqTCKuGon5sU29GDXPyYJbR3FZABOpjQf+FTnEFhv7yCIY6klQZ1ex6oBi3umnSsQ==}
+
+  '@fontsource/charmonman@5.3.1':
+    resolution: {integrity: sha512-Bu97APN3PwgUwoNFQR3N8AhPhys8YIqfucxBGNfLblQ+z/y/i1sPQbIwwEw7a8v0zVvOiNz75EtcTqrqGhClKA==}
+
+  '@fontsource/chilanka@5.3.1':
+    resolution: {integrity: sha512-mNlIHor735tkhz6p5TcFRGFBuYJ0Mm3IfwHO5JwnDZd5RzBXx2hjsiySlBtKcal8x8MM/k7o5LA/cHyfYPAaRA==}
+
+  '@fontsource/dancing-script@5.3.1':
+    resolution: {integrity: sha512-BwWzi5Q+zNZkjrGdO0Ttwjnp5VgM6O3tSyeiyZzZFhTmXI2l2CLC3cpqYwBnstcCYezylbgK6dJPbwur6NkW2Q==}
+
+  '@fontsource/farsan@5.3.1':
+    resolution: {integrity: sha512-1OIYH7m7BWmj16TAHp+QNpDl1SHxf2DFchz67VUC1EMIkrJ0vf6M1+zSu6YgGMJzpYKQ1BDTISqKX+yEPF3+7A==}
+
+  '@fontsource/galada@5.3.1':
+    resolution: {integrity: sha512-5fHxcwYrI5U3b8wJRxpCIgvVClQByKdyoh2z5HnjAuqszqh9KfXRIC2epfxi5LONbXoGa6vncEunO9WqxIEcPQ==}
+
+  '@fontsource/gveret-levin@5.3.1':
+    resolution: {integrity: sha512-UdzFJfZDWUn/xih4OQsiqwMeU6moUv0GfiG3en/cc7qpZmjeARFA1vkQwsEEWy2+XrXpRzeRNB4Vym+z/Nxfhw==}
+
+  '@fontsource/kalam@5.3.1':
+    resolution: {integrity: sha512-QpaS1JPtB6h3nSMars+m4XQzTmPFzIjLbpufaRO1V3CuLLbYFkCnw2T75BoHvGsvAveIM/0FMV9K9NnayEDtZw==}
+
+  '@fontsource/kavivanar@5.3.1':
+    resolution: {integrity: sha512-IxXtwmuHf2vdE8iedARWopjknqSYCVcryyJ4S6dStqsVa1tjoBpVbyUq9rErg/EkXrr5f1eVa+LmQIyJ05VMlQ==}
+
+  '@fontsource/ma-shan-zheng@5.3.2':
+    resolution: {integrity: sha512-/x334MDLjSHKFl3RJXESY7wEC/TrhDvoKoURbY5O30a4WWUZf1C92vmTetkOT+lPr4zOe/dDTdur28jUghxMIw==}
+
+  '@fontsource/mynerve@5.3.1':
+    resolution: {integrity: sha512-LcLl8Z7bS6ayxvxj5r1HlGFRNS4AKa0rVJzG1JUAFL/R6pCDaonSfihfN4OwrAA9+dOby6+OJNu3rcY1irFY0w==}
+
+  '@fontsource/nanum-pen-script@5.3.1':
+    resolution: {integrity: sha512-rEj1lFM1bwsXuwNIg7ZIsJq9vQWoNillCEbnlH3ZD0vjreNGswMngKA+bYtxJQLrf7Kx4LjyByxhy232EfOkhA==}
+
+  '@fontsource/yomogi@5.3.2':
+    resolution: {integrity: sha512-ftf1IOaXf5ctOHagv9kcsfs9TJFxAbgiFGGDFG3JZ6Z0SkgxFZ1Ae/IZah0T4sKzw9E7juPDrq5WabvewkvvwQ==}
+
+  '@hubnx/web-parts@https://codeload.github.com/hubnx/web-parts/tar.gz/8a81a1fdd1ef181d839763bf50f297f72818f8e6':
+    resolution: {gitHosted: true, integrity: sha512-8Xl4Gu4IMnYk5x3GLKdP1JPuKqApfbBCHpuUxA9Z0mlTPbQ0ZqVbimtSh5lObHUzmCInTYWWXoYcdpD/1BZGXw==, tarball: https://codeload.github.com/hubnx/web-parts/tar.gz/8a81a1fdd1ef181d839763bf50f297f72818f8e6}
+    version: 0.2.0
+    peerDependencies:
+      modern-screenshot: 4.7.0
+    peerDependenciesMeta:
+      modern-screenshot:
+        optional: true
 
   '@jridgewell/resolve-uri@3.1.3':
     resolution: {integrity: sha512-lhTtjtoEArWBjismtfS761S9Hlyn+nIZqOZVYoZ1Xn82PMNMVnk+jj/NhC4fAXGTs7ydONcJiR5vyQBTMDu27g==}
@@ -685,6 +811,10 @@ packages:
     resolution: {integrity: sha512-Izi8RQcffqCeNVgFigKli1ssklIbpHnCYc6AknXGYoB6grJqyeby7jv12JUQgmTAnIDnbck1uxksT4dzN3PWBA==}
     engines: {node: '>=12'}
 
+  axe-core@4.14.1:
+    resolution: {integrity: sha512-FHfa+lmNjQZfJz1q8wKqIDwC6DExcHt/pkjNQb09a3NPjCKg2rhu5qb2S4r76ASyFNNtuFooJpZe37OgudVGtQ==}
+    engines: {node: '>=4'}
+
   buffer-image-size@0.6.4:
     resolution: {integrity: sha512-nEh+kZOPY1w+gcCMobZ6ETUp9WfibndnosbpwB1iJk/8Gt5ZF2bhS6+B6bPYz424KtwsR6Rflc3tCz1/ghX2dQ==}
     engines: {node: '>=4.0'}
@@ -856,6 +986,11 @@ packages:
     peerDependencies:
       asn1js: ^4.0.0
 
+  playwright-core@1.64.1:
+    resolution: {integrity: sha512-BC4s8y6SEVA6Q1rSxZTto8hI1KUI3xXlHGZgvGqP4IqPdI/a6FX9H29IDNz7vKo9l21b6LfYosScPL6M3xxyDQ==}
+    engines: {node: '>=20'}
+    hasBin: true
+
   postcss@8.5.35:
     resolution: {integrity: sha512-BcO2AITrmcLMT9E6ePMePF2b8zIO3bDQrwcojnCZFncJ0V5cdITS09TOST7mj1wm/lCCMPmwkYUX3kY5zdLifA==}
     engines: {node: ^10 || ^12 || >=14}
@@ -1008,6 +1143,44 @@ packages:
         optional: true
 
 snapshots:
+
+  '@fontsource/akaya-kanadaka@5.3.1': {}
+
+  '@fontsource/akaya-telivigala@5.3.1': {}
+
+  '@fontsource/aref-ruqaa@5.3.1': {}
+
+  '@fontsource/baloo-bhaina-2@5.3.1': {}
+
+  '@fontsource/baloo-paaji-2@5.3.1': {}
+
+  '@fontsource/caveat@5.3.1': {}
+
+  '@fontsource/charmonman@5.3.1': {}
+
+  '@fontsource/chilanka@5.3.1': {}
+
+  '@fontsource/dancing-script@5.3.1': {}
+
+  '@fontsource/farsan@5.3.1': {}
+
+  '@fontsource/galada@5.3.1': {}
+
+  '@fontsource/gveret-levin@5.3.1': {}
+
+  '@fontsource/kalam@5.3.1': {}
+
+  '@fontsource/kavivanar@5.3.1': {}
+
+  '@fontsource/ma-shan-zheng@5.3.2': {}
+
+  '@fontsource/mynerve@5.3.1': {}
+
+  '@fontsource/nanum-pen-script@5.3.1': {}
+
+  '@fontsource/yomogi@5.3.2': {}
+
+  '@hubnx/web-parts@https://codeload.github.com/hubnx/web-parts/tar.gz/8a81a1fdd1ef181d839763bf50f297f72818f8e6': {}
 
   '@jridgewell/resolve-uri@3.1.3': {}
 
@@ -1328,6 +1501,8 @@ snapshots:
 
   assertion-error@2.0.1: {}
 
+  axe-core@4.14.1: {}
+
   buffer-image-size@0.6.4:
     dependencies:
       '@types/node': 26.6.12
@@ -1452,6 +1627,8 @@ snapshots:
       '@peculiar/utils': 4.1.1
       asn1js: 4.1.0
       bytestreamjs: 3.0.0
+
+  playwright-core@1.64.1: {}
 
   postcss@8.5.35:
     dependencies:
