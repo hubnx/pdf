@@ -1,6 +1,6 @@
 // Signatures and initials kept on this device only.
 import { createStoredList, type ListLock, type ListStorage } from "../shell/stored-list.ts";
-import type { Ink } from "./trace.ts";
+import { longestInkSide, type Ink } from "./trace.ts";
 
 export type SignatureUse = "signature" | "initials";
 /** The colour is hex. The description is what a screen reader says. */
@@ -19,9 +19,7 @@ export interface Signatures {
   remove(id: string): Promise<boolean>;
 }
 
-/** No signature is larger, in pixels. */
-const longestSide = 10_000;
-const isPlace = (value: unknown): value is number => typeof value === "number" && value >= 0 && value <= longestSide;
+const isPlace = (value: unknown): value is number => typeof value === "number" && value >= 0 && value <= longestInkSide;
 
 function isStored(value: unknown): value is StoredSignature {
   if (typeof value !== "object" || value === null) return false;

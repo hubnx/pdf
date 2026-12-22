@@ -1,6 +1,9 @@
 /** Ink as the edges of its strokes, in a box that starts at (0, 0). The edge of a hole runs the other way round. */
 export interface Ink { edges: readonly Float32Array[]; width: number; height: number }
 
+/** No ink is wider or taller, in pixels. The canvases of older browsers end at 32,767. */
+export const longestInkSide = 32_000;
+
 type Point = readonly [x: number, y: number];
 
 const half = 127.5;

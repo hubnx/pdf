@@ -1,6 +1,7 @@
 import { expect, test, vi } from "vitest";
 import type { ListLock } from "../shell/stored-list.ts";
 import { createSignatures, signaturesStorageKey, type NewSignature } from "./saved.ts";
+import { longestInkSide } from "./trace.ts";
 
 function memoryStorage() {
   const items = new Map<string, string>();
@@ -25,6 +26,11 @@ test("Rule: a kept signature comes back as it was, in the order made, until it i
 
   expect(await signatures.remove(kept!.id)).toBe(true);
   expect(signatures.list().map(({ use }) => use)).toEqual(["initials"]);
+});
+
+test("Rule: the widest ink a typed name makes can be kept", async () => {
+  const wide = { edges: [Float32Array.of(0, 0, longestInkSide, 0, longestInkSide, 90)], width: longestInkSide, height: 90 };
+  expect(await createSignatures({ storage: memoryStorage(), locks: undefined }).keep({ ...signature("Ada Lovelace"), ink: wide })).not.toBeNull();
 });
 
 test("Rule: what is kept is the signature as it was given, however long another tab holds the list", async () => {
