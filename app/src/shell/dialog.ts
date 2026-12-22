@@ -12,12 +12,13 @@ export function openDialog({ ownerDocument, title, body, onClose }: {
   title: string;
   body: readonly Node[];
   onClose?: () => void;
-}): { close(): void } {
+}): { close(): void; isOpen(): boolean } {
   const element = elementMaker(ownerDocument);
   const heading = element("h2", { class: "dialog-title", id: `dialog-title-${++dialogCount}` }, title);
   const dialog = element("dialog", { class: "dialog", "aria-labelledby": heading.id }, heading, ...body);
   dialog.addEventListener("close", () => { dialog.remove(); onClose?.(); }, { once: true });
   ownerDocument.body.append(dialog);
   dialog.showModal();
-  return { close: () => dialog.close() };
+  // The browser says that a dialog has closed a moment after it did.
+  return { close: () => dialog.close(), isOpen: () => dialog.open };
 }

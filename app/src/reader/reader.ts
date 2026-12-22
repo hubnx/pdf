@@ -4,6 +4,7 @@ import { DEFAULT_MAX_PDF_BYTES, openPdfDocument, type LoadedPdfDocument } from "
 import { makeFillAndSign } from "../fill-sign/panel.ts";
 import { startDownload } from "../local-download/download.ts";
 import { elementMaker } from "../shell/element.ts";
+import type { Signatures } from "../signature/saved.ts";
 import { showPages, type PageView } from "../viewer/page-view.ts";
 import { words } from "../words.ts";
 import { askBeforeOpeningLink } from "./link-dialog.ts";
@@ -23,10 +24,11 @@ function messageFor(error: unknown): string {
 }
 
 /** Opens one PDF at a time into the container. Its bytes and pages never leave this window. */
-export function createReader({ container, fillAndSign, now }: {
+export function createReader({ container, fillAndSign, signatures, now }: {
   container: HTMLElement;
   /** Where the tools that add to the pages go. */
   fillAndSign: HTMLElement;
+  signatures: Signatures;
   now: () => Date;
 }): Reader {
   const { ownerDocument } = container;
@@ -80,7 +82,7 @@ export function createReader({ container, fillAndSign, now }: {
         showProblem(damaged === null ? words.reader.downloadFailed : words.reader.damagedPage(damaged));
       }
     }
-    const tools = makeFillAndSign({ ownerDocument, getMarks: () => view.marks, now });
+    const tools = makeFillAndSign({ ownerDocument, getMarks: () => view.marks, signatures, now });
     container.replaceChildren(toolbar, problem, pages);
     view = showPages({
       container: pages, document, label: words.reader.pages, onChange: showState, onMarksChange: tools.show,

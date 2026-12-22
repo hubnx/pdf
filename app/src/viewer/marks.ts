@@ -3,15 +3,13 @@ import { AnnotationEditorParamsType, AnnotationEditorType, type AnnotationEditor
 import type { EventBus, PDFViewer } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 import { takesWords } from "../keys/takes-words.ts";
 import "./marks.css";
+import type { Ink } from "../signature/trace.ts";
 import { adaptEditors, isForMarks, isOnMark, toRgb, type MarkCopy, type MarkEditor, type MarkLayer } from "./mark-editors.ts";
 import { keepHistory, type MarkHistory } from "./mark-history.ts";
 import { copyMarks, pasteMarks, readCopies } from "./pasted-marks.ts";
 import { placeShape, type ShapeName } from "./shapes.ts";
 
-/** Drawn, typed or photographed ink: the edges of its strokes, in a box of `width` by `height`. */
-export interface Ink { edges: readonly Float32Array[]; width: number; height: number }
-
-/** Colours are hex, sizes are points on the page. The description is what a screen reader says. */
+/** Colours are hex, sizes are points on the page. The description goes into the PDF, for screen readers. */
 export type NewMark =
   | { kind: "ink"; ink: Ink; height: number; colour: string; description: string }
   | { kind: "shape"; shape: ShapeName; colour: string }

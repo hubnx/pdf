@@ -1,4 +1,4 @@
-import { expect, test, vi } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import type { ListLock } from "../shell/stored-list.ts";
 import { createSignatures, signaturesStorageKey, type NewSignature } from "./saved.ts";
 import { longestInkSide } from "./trace.ts";
@@ -26,6 +26,14 @@ test("Rule: a kept signature comes back as it was, in the order made, until it i
 
   expect(await signatures.remove(kept!.id)).toBe(true);
   expect(signatures.list().map(({ use }) => use)).toEqual(["initials"]);
+});
+
+test("Rule: signatures can also be kept where the app is served without encryption, each under a name of its own", async () => {
+  vi.stubGlobal("crypto", { getRandomValues: crypto.getRandomValues.bind(crypto) });
+  onTestFinished(() => { vi.unstubAllGlobals(); });
+  const signatures = createSignatures({ storage: memoryStorage(), locks: undefined });
+  const [one, other] = [await signatures.keep(signature("Ada Lovelace")), await signatures.keep(signature("AL"))];
+  expect(one!.id).not.toBe(other!.id);
 });
 
 test("Rule: the widest ink a typed name makes can be kept", async () => {

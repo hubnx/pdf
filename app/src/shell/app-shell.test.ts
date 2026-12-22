@@ -262,7 +262,7 @@ test("Rule: blocked or corrupt localStorage never stops mounting and shows the s
   const corruptNotice = corruptContainer.querySelector<HTMLElement>(".recent-notice");
   expect(corruptNotice?.hidden).toBe(false);
   expect(corruptNotice?.textContent).toBe(words.start.recentStorageError);
-  expect(errorLog).toHaveBeenCalledTimes(2);
+  expect(errorLog.mock.calls.filter(([name]) => name === "RecentFilesStorageError")).toHaveLength(2);
 });
 
 test("Rule: a recent entry asks for its file again, since the app keeps no copy, and only a PDF that opened is recorded", async () => {

@@ -49,7 +49,8 @@ beforeEach(() => {
   fillAndSign = document.createElement("section");
   document.body.append(container, fillAndSign);
 });
-const makeReader = () => createReader({ container, fillAndSign, now: () => new Date(2026, 11, 21) });
+const signatures = { list: () => [], keep: async () => null, remove: async () => true };
+const makeReader = () => createReader({ container, fillAndSign, signatures, now: () => new Date(2026, 11, 21) });
 afterEach(() => {
   document.body.replaceChildren();
   vi.resetAllMocks();

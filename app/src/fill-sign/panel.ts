@@ -1,21 +1,25 @@
-// The Fill & sign tab: what a person can add to the pages. They choose a tool, then click where it goes.
+// The Fill & sign tab: what a person can add to the pages. They choose something, then click where it goes.
 import "./fill-sign.css";
 import { elementMaker } from "../shell/element.ts";
 import { makeIcon } from "../shell/icons.ts";
 import { signatureInkHex } from "../signature/ink-colours.ts";
+import type { Signatures } from "../signature/saved.ts";
 import type { Marks, MarksState, NewMark } from "../viewer/marks.ts";
 import { shapeNames } from "../viewer/shapes.ts";
 import { words } from "../words.ts";
 import { dateChoices, writeDate, type DateStyle } from "./dates.ts";
 import { makeInkChoices } from "./ink-choices.ts";
+import { makeSignatureList } from "./signature-list.ts";
 
 const tools = ["text", "date", ...shapeNames] as const;
 type Tool = (typeof tools)[number];
+const isTool = (id: string): id is Tool => tools.some((tool) => tool === id);
 const textSizes = [8, 9, 10, 11, 12, 14, 16, 18, 24, 36];
 
-export function makeFillAndSign({ ownerDocument, getMarks, now }: {
+export function makeFillAndSign({ ownerDocument, getMarks, signatures, now }: {
   ownerDocument: Document;
   getMarks: () => Marks;
+  signatures: Signatures;
   now: () => Date;
 }) {
   const element = elementMaker(ownerDocument);
@@ -23,10 +27,10 @@ export function makeFillAndSign({ ownerDocument, getMarks, now }: {
   let colour: string = signatureInkHex.black;
   let textSize = 12;
   let dateStyle: DateStyle = "local";
-  /** What waits for its place. */
-  let placing: { id: Tool; mark: NewMark } | null = null;
+  /** What waits for its place: a tool, or a signature by its id. */
+  let placing: { id: string; mark: NewMark } | null = null;
 
-  function choose({ id, mark, isByKeyboard }: { id: Tool; mark: NewMark; isByKeyboard: boolean }): void {
+  function choose({ id, mark, isByKeyboard }: { id: string; mark: NewMark; isByKeyboard: boolean }): void {
     if (placing?.id === id && !isByKeyboard) { void getMarks().setTool(null); return; }
     placing = { id, mark };
     // The keyboard has no place to click, so the mark lands in the middle of the view.
@@ -75,7 +79,9 @@ export function makeFillAndSign({ ownerDocument, getMarks, now }: {
   dateSelect.addEventListener("focus", writeDates);
   dateSelect.addEventListener("change", () => { dateStyle = dateSelect.value as DateStyle; });
 
+  const signatureList = makeSignatureList({ ownerDocument, signatures, onChoose: choose });
   const panel = element("div", { class: "fill-and-sign" },
+    signatureList.part,
     element("div", { class: "mark-heading" }, element("h2", {}, text.heading), undo, redo),
     element("div", { class: "mark-tools" }, ...toolButtons),
     status,
@@ -91,7 +97,8 @@ export function makeFillAndSign({ ownerDocument, getMarks, now }: {
       if (tool !== placing?.mark) placing = null;
       const id = placing?.id;
       tools.forEach((name, index) => toolButtons[index]!.setAttribute("aria-pressed", String(name === id)));
-      status.textContent = id === undefined ? text.hint : text.placing(text.tools[id]);
+      signatureList.show(id);
+      status.textContent = id === undefined ? text.hint : isTool(id) ? text.placing(text.tools[id]) : text.placingSignature;
       undo.disabled = !canUndo;
       redo.disabled = !canRedo;
     },

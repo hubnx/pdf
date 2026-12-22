@@ -5,6 +5,7 @@ import { createThemeController, type ThemeStorage } from "./theme/theme-controll
 import { createReader } from "./reader/reader.ts";
 import { mountAppShell, type AppShell } from "./shell/app-shell.ts";
 import { createRecentFilesStore, type RecentFilesLock, type RecentFilesStorage } from "./shell/recent-files.ts";
+import { createSignatures } from "./signature/saved.ts";
 import { words } from "./words.ts";
 
 class AppMountError extends Error {
@@ -83,7 +84,12 @@ export function bootApp(options?: { container?: HTMLElement; browserWindow?: App
     onOpenRecent: (entry) => { mounted.showStart({ message: words.start.chooseAgain(entry.name) }); mounted.chooseFile(); },
     onCloseDocument: () => reader.close(),
   });
-  const reader = createReader({ container: mounted.getViewportElement(), fillAndSign: mounted.getTabPanelElement("fill-and-sign"), now });
+  const reader = createReader({
+    container: mounted.getViewportElement(),
+    fillAndSign: mounted.getTabPanelElement("fill-and-sign"),
+    signatures: createSignatures({ storage: rawStorage, locks }),
+    now,
+  });
   shell = mounted;
   if (storageNotice) shell.setRecentNotice(storageNotice);
 

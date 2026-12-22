@@ -31,6 +31,9 @@ function isStored(value: unknown): value is StoredSignature {
     && Array.isArray(edges) && edges.length > 0 && edges.every((points) => Array.isArray(points) && points.length >= 6 && points.length % 2 === 0 && points.every(isPlace));
 }
 
+/** `crypto.randomUUID` is missing where the app is served without encryption, as in a home network. */
+export const newSignatureId = () => crypto.getRandomValues(new Uint32Array(4)).join("-");
+
 const toTenth = (value: number) => Math.round(value * 10) / 10;
 const fromStored = ({ ink, ...rest }: StoredSignature): SavedSignature => ({ ...rest, ink: { ...ink, edges: ink.edges.map((points) => Float32Array.from(points)) } });
 
@@ -44,7 +47,7 @@ export function createSignatures({ storage, locks }: { storage: ListStorage; loc
     list: () => stored.list().map(fromStored),
     async keep({ use, description, colour, ink: { edges, width, height } }) {
       // Copied before the wait for another tab, so what is kept is what was given.
-      const item: StoredSignature = { id: crypto.randomUUID(), use, description, colour, ink: { edges: edges.map((points) => Array.from(points, toTenth)), width, height } };
+      const item: StoredSignature = { id: newSignatureId(), use, description, colour, ink: { edges: edges.map((points) => Array.from(points, toTenth)), width, height } };
       return await stored.change((items) => [...items, item]) ? fromStored(item) : null;
     },
     remove: (id) => stored.change((items) => items.filter((item) => item.id !== id)),
