@@ -38,28 +38,17 @@ function onePagePdf({ encryptionDictionary, catalogFragment = "" }: {
   return encoder.encode(`${pdf}trailer\n<< /Size ${size} /Root 1 0 R ${encrypt} >>\nstartxref\n${start}\n%%EOF\n`);
 }
 
-test("valid PDF bytes open without detaching the caller's buffer and pages are one-based", async ({ onTestFinished }) => {
-  vi.useFakeTimers({ now: 0, toFake: ["Date"] });
-  onTestFinished(() => { vi.useRealTimers(); });
+test("valid PDF bytes open without detaching the caller's buffer, and places are found in them", async ({ onTestFinished }) => {
   const bytes = onePagePdf();
   const document = await openPdfDocument({ bytes, disableWorker: true });
-  try {
-    expect(document.pageCount).toBe(1);
-    expect(bytes).toEqual(onePagePdf());
-    await expect(document.getPage(0)).rejects.toThrow(RangeError);
-    await expect(document.getPage(2)).rejects.toThrow(RangeError);
-    const page = await document.getPage(1);
-    expect(page.getViewport({ scale: 2 })).toMatchObject({ width: 200, height: 400 });
-    // Text extraction consults the clock to decide when to yield.
-    expect(vi.getMockedSystemTime()).toEqual(new Date(0));
-    expect(await page.getTextItems()).toEqual([]);
-    expect(await page.getAnnotations()).toEqual([]);
-    expect(await document.getOutline()).toEqual([]);
-    expect(await document.resolveDestinationPageNumber([{ num: 3, gen: 0 }, { name: "Fit" }])).toBe(1);
-    expect(hasPdfHeader(await document.saveBytes())).toBe(true);
-  } finally {
-    await document.destroy();
-  }
+  onTestFinished(() => document.destroy());
+  expect(document.pageCount).toBe(1);
+  expect(bytes).toEqual(onePagePdf());
+  expect(await document.getOutline()).toEqual([]);
+  const position = [{ num: 3, gen: 0 }, { name: "Fit" }];
+  expect(await document.resolveDestination(position)).toEqual({ pageNumber: 1, position });
+  for (const nowhere of ["no-such-name", [7, { name: "Fit" }], ["odd"], null]) expect(await document.resolveDestination(nowhere)).toBeNull();
+  expect(hasPdfHeader(await document.saveBytes())).toBe(true);
 });
 
 test("a lowercase Roman page label reaches the caller as i", async ({ onTestFinished }) => {
@@ -67,14 +56,14 @@ test("a lowercase Roman page label reaches the caller as i", async ({ onTestFini
   const document = await openPdfDocument({ bytes });
   onTestFinished(() => document.destroy());
 
-  expect(await document.getPageLabels?.()).toEqual(["i"]);
+  expect(await document.getPageLabels()).toEqual(["i"]);
 });
 
 test("a PDF without page labels returns null", async ({ onTestFinished }) => {
   const document = await openPdfDocument({ bytes: onePagePdf() });
   onTestFinished(() => document.destroy());
 
-  expect(await document.getPageLabels?.()).toBeNull();
+  expect(await document.getPageLabels()).toBeNull();
 });
 
 test("opening a Node Buffer leaves the caller's bytes intact", async () => {

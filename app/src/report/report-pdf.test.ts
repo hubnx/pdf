@@ -1,6 +1,5 @@
+import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { expect, it } from "vitest";
-import { openPdfDocument } from "../document/pdf-loader.ts";
-import { extractDocumentPagesText } from "../viewer/search.ts";
 import { buildRevisionComparison } from "./compare.ts";
 import { generateVerificationReportPdf } from "./report-pdf.ts";
 import { summarizeVerificationResult } from "./summary.ts";
@@ -15,7 +14,20 @@ const result: DocumentVerificationResult = {
   documentTitle: "Order", checkedAtIso: "2026-05-15T12:00:00Z", verificationTimeMode: "now", signatures: [entry],
 };
 
-it("the PDF 1.4 report has exact cross references and readable verification facts", async ({ onTestFinished }) => {
+/** The words on each page, as another app would read them. */
+async function readPages(bytes: Uint8Array): Promise<string[]> {
+  const task = getDocument({ data: new Uint8Array(bytes) });
+  const pdf = await task.promise;
+  const pages: string[] = [];
+  for (let page = 1; page <= pdf.numPages; page++) {
+    const { items } = await (await pdf.getPage(page)).getTextContent();
+    pages.push(items.map((item) => ("str" in item ? `${item.str}${item.hasEOL ? "\n" : ""}` : "")).join(""));
+  }
+  await task.destroy();
+  return pages;
+}
+
+it("the PDF 1.4 report has exact cross references and readable verification facts", async () => {
   const comparison = buildRevisionComparison({
     signatureFieldName: entry.fieldName, signedRevisionBytes: 100, currentDocumentBytes: 110,
     changes: [{ kind: "form-field-filled", description: "Name entered", allowedBySignature: true, pageNumber: 2 }],
@@ -29,21 +41,19 @@ it("the PDF 1.4 report has exact cross references and readable verification fact
   expect(rows).toHaveLength(pdf.match(/^\d+ 0 obj$/gm)!.length);
   rows.forEach((row, index) => expect(pdf.startsWith(`${index + 1} 0 obj\n`, Number(row[1]))).toBe(true));
 
-  const document = await openPdfDocument({ bytes });
-  onTestFinished(() => document.destroy());
-  const text = (await extractDocumentPagesText({ document }))[0]!.text.replace(/\s+/g, " ");
+  const [firstPage] = await readPages(bytes);
+  const text = firstPage!.replace(/\s+/g, " ");
   for (const fact of ["hubnx PDF", "Order", result.checkedAtIso, "now", "Ada Lee", "Valid",
     summarizeVerificationResult(result).firstLine, entry.signedAtIso, entry.trust, entry.certificateFingerprintSha256,
     comparison.summaryLine, "Allowed on page 2: Name entered"]) expect(text).toContain(fact);
 });
 
-it("literal delimiters survive extraction and long reports paginate without losing signatures", async ({ onTestFinished }) => {
+it("literal delimiters survive extraction and long reports paginate without losing signatures", async () => {
   const signatures = Array.from({ length: 15 }, (_, index) => ({ ...entry, signerName: `A (B) \\ C ${index}` }));
   const bytes = generateVerificationReportPdf({ result: { ...result, documentTitle: "é" + "W".repeat(200), signatures } });
-  const document = await openPdfDocument({ bytes });
-  onTestFinished(() => document.destroy());
-  expect(document.pageCount).toBeGreaterThan(1);
-  const text = (await extractDocumentPagesText({ document })).map(page => page.text).join(" ");
+  const pages = await readPages(bytes);
+  expect(pages.length).toBeGreaterThan(1);
+  const text = pages.join(" ");
   for (const { signerName } of signatures) expect(text).toContain(`Signer: ${signerName}`);
   expect(text.replace(/\s/g, "")).toContain("[U+E9]" + "W".repeat(200));
 });
