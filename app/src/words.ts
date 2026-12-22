@@ -30,6 +30,7 @@ export const words = Object.freeze({
     download: "Download PDF",
     copyName: (name: string) => `${name} (filled)`,
     downloadFailed: "The filled PDF couldn't be made. Your entries are still here; try again.",
+    damagedPage: (page: number) => `Page ${page} of this PDF is damaged. You can read the other pages, but a filled copy can't be made.`,
   }),
   document: Object.freeze({ backToStart: "Start", viewportLabel: "Document", sidePanelLabel: "Tools" }),
   tabs: Object.freeze({

@@ -29,7 +29,10 @@ export interface LoadedPdfDocument {
   getOutline(): Promise<readonly PdfOutlineNode[]>;
   /** Where a link or a line of the contents leads, or null when the PDF doesn't have that place. */
   resolveDestination(destination: unknown): Promise<PdfPlace | null>;
+  /** Rejects when any page is damaged: pdf.js reads them all to write a copy. */
   saveBytes(): Promise<Uint8Array>;
+  /** The number of the first page that can't be read, or null when all of them can. */
+  findDamagedPage(): Promise<number | null>;
   destroy(): Promise<void>;
 }
 
@@ -63,6 +66,13 @@ function wrapDocument(pdf: PDFDocumentProxy): LoadedPdfDocument {
       return index >= 0 && index < pageCount ? { pageNumber: index + 1, position } : null;
     },
     saveBytes: () => pdf.saveDocument(),
+    async findDamagedPage() {
+      // pdf.js keeps each page it has read, and its viewer reads the same ones.
+      for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
+        if (!await pdf.getPage(pageNumber).catch(() => null)) return pageNumber;
+      }
+      return null;
+    },
     destroy: () => pdf.loadingTask.destroy(),
   };
   pdfjsDocuments.set(document, pdf);

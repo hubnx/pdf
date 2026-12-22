@@ -21,8 +21,9 @@ function fakeDocument(pageCount = 3) {
   return {
     pageCount,
     saveBytes: vi.fn(async () => new Uint8Array([1, 2, 3])),
+    findDamagedPage: vi.fn(async (): Promise<number | null> => null),
     destroy: vi.fn(async () => {}),
-  } as unknown as LoadedPdfDocument & Record<"saveBytes" | "destroy", ReturnType<typeof vi.fn>>;
+  } as unknown as LoadedPdfDocument & Record<"saveBytes" | "findDamagedPage" | "destroy", ReturnType<typeof vi.fn>>;
 }
 
 function fakeView() {
@@ -172,4 +173,20 @@ test("Rule: Download hands over the filled copy under its own name, and a failur
   expect(problem.textContent).toBe(words.reader.downloadFailed);
   expect(pdf.destroy).not.toHaveBeenCalled();
   expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain("private file text");
+});
+
+test("Rule: a PDF with a damaged page says at once that no copy can be made of it, and says so again when Download fails", async () => {
+  fakeView();
+  const pdf = fakeDocument();
+  pdf.findDamagedPage.mockResolvedValue(2);
+  pdf.saveBytes.mockRejectedValue(new Error("damaged"));
+  vi.mocked(openPdfDocument).mockResolvedValue(pdf);
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  await createReader({ container }).open(pdfFile());
+  const problem = container.querySelector<HTMLElement>('[role="alert"]')!;
+  const says = () => vi.waitFor(() => expect([problem.hidden, problem.textContent]).toEqual([false, words.reader.damagedPage(2)]));
+  await says();
+  downloadButton().click();
+  expect(problem.hidden).toBe(true);
+  await says();
 });

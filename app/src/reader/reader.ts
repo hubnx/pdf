@@ -36,6 +36,8 @@ export function createReader({ container }: { container: HTMLElement }): Reader 
       problem.textContent = message;
       problem.hidden = message === null;
     }
+    // Said before the person fills in a form that can't be saved.
+    void document.findDamagedPage().then((damaged) => { if (damaged !== null) showProblem(words.reader.damagedPage(damaged)); });
     const pages = element("div", { class: "reader-pages" });
     let view: PageView;
     const { toolbar, show: showState } = makeToolbar({
@@ -51,7 +53,8 @@ export function createReader({ container }: { container: HTMLElement }): Reader 
         startDownload({ document: container.ownerDocument, kind: "pdf", bytes, baseName: words.reader.copyName(fileName.replace(/\.pdf$/i, "")) });
       } catch (error) {
         console.error("pdf.download_failed", error instanceof Error ? error.name : typeof error);
-        showProblem(words.reader.downloadFailed);
+        const damaged = await document.findDamagedPage();
+        showProblem(damaged === null ? words.reader.downloadFailed : words.reader.damagedPage(damaged));
       }
     }
     container.replaceChildren(toolbar, problem, pages);

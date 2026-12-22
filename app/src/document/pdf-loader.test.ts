@@ -146,6 +146,15 @@ test("a PDF that claims more pages than the window can hold is too large, though
   await expect(openPdfDocument({ bytes: claims(MAX_PDF_PAGES + 1) })).rejects.toThrow(PdfTooLargeError);
 });
 
+test("a damaged page among good ones is found, since no copy can be made of such a PDF", async ({ onTestFinished }) => {
+  for (const { kids, damaged } of [{ kids: "[3 0 R] /Count 1", damaged: null }, { kids: "[3 0 R 9 0 R] /Count 2", damaged: 2 }]) {
+    const document = await openPdfDocument({ bytes: onePagePdf({ kids }) });
+    onTestFinished(() => document.destroy());
+    expect(await document.findDamagedPage()).toBe(damaged);
+    if (damaged) await expect(document.saveBytes()).rejects.toThrow();
+  }
+});
+
 test("a load nobody waits for any more stops, whether it has begun or not", async () => {
   await expect(openPdfDocument({ bytes: onePagePdf(), signal: AbortSignal.abort() })).rejects.toThrow(PdfLoadFailedError);
   const waiting = new AbortController();
