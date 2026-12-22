@@ -104,40 +104,43 @@ export function createPlacementBoard(options: { totalPages: number; nextId: () =
     return item;
   };
 
-  const hasFieldName = (pageNumber: number, fieldName: string): boolean =>
-    [...items.values()].some(
-      (item) => item.pageNumber === pageNumber && item.kind === "empty-signature-field" && item.fieldName === fieldName,
-    );
+  function addItems(action: "place" | "paste", pages: readonly number[], box: NormalizedBox, payload: PlacedItemPayload) {
+    // PDF fields with the same name share a value, even on different pages.
+    const usedNames = new Set<string>();
+    if (payload.kind === "empty-signature-field") {
+      for (const item of items.values()) {
+        if (item.kind !== "empty-signature-field") continue;
+        if (action === "place" && item.fieldName === payload.fieldName) {
+          throw new DuplicateFieldNameError(item.fieldName, item.pageNumber);
+        }
+        usedNames.add(item.fieldName);
+      }
+    }
 
-  function nextFieldName(pageNumber: number, baseName: string): string {
     let suffix = 2;
-    while (hasFieldName(pageNumber, `${baseName}_${suffix}`)) suffix += 1;
-    return `${baseName}_${suffix}`;
+    const seenIds = new Set<string>();
+    const pending = pages.map((pageNumber, index) => {
+      const id = nextId();
+      if (items.has(id) || seenIds.has(id)) throw new DuplicatePlacementIdError(id);
+      seenIds.add(id);
+      const item = cloneItem({ ...payload, id, pageNumber, box });
+      if (item.kind === "empty-signature-field" && (action === "paste" || index > 0)) {
+        const baseName = item.fieldName;
+        do {
+          item.fieldName = `${baseName}_${suffix++}`;
+        } while (usedNames.has(item.fieldName));
+      }
+      return item;
+    });
+
+    for (const item of pending) items.set(item.id, item);
+    return pending.map(cloneItem);
   }
 
   return {
-    placeAcrossPages(placeOptions: { target: PageSelectionTarget; box: NormalizedBox; payload: PlacedItemPayload }): readonly PlacedItem[] {
-      const pages = expandPageSelection({ target: placeOptions.target, totalPages });
-      const box = validateBox(placeOptions.box);
-
-      if (placeOptions.payload.kind === "empty-signature-field") {
-        for (const pageNumber of pages) {
-          if (hasFieldName(pageNumber, placeOptions.payload.fieldName)) {
-            throw new DuplicateFieldNameError(placeOptions.payload.fieldName, pageNumber);
-          }
-        }
-      }
-
-      const seenIds = new Set<string>();
-      const pending = pages.map((pageNumber) => {
-        const id = nextId();
-        if (items.has(id) || seenIds.has(id)) throw new DuplicatePlacementIdError(id);
-        seenIds.add(id);
-        return cloneItem({ ...placeOptions.payload, id, pageNumber, box });
-      });
-
-      for (const item of pending) items.set(item.id, item);
-      return pending.map(cloneItem);
+    placeAcrossPages({ target, box, payload }: { target: PageSelectionTarget; box: NormalizedBox; payload: PlacedItemPayload }): readonly PlacedItem[] {
+      const pages = expandPageSelection({ target, totalPages });
+      return addItems("place", pages, validateBox(box), payload);
     },
 
     move({ id, x, y }: { id: string; x: number; y: number }): PlacedItem {
@@ -207,16 +210,7 @@ export function createPlacementBoard(options: { totalPages: number; nextId: () =
         width: clipboard.box.width,
         height: clipboard.box.height,
       };
-      const id = nextId();
-      if (items.has(id)) throw new DuplicatePlacementIdError(id);
-      const base = cloneItem(clipboard);
-      const pasted: PlacedItem =
-        base.kind === "empty-signature-field"
-          ? { ...base, id, pageNumber: targetPageNumber, box, fieldName: nextFieldName(targetPageNumber, base.fieldName) }
-          : { ...base, id, pageNumber: targetPageNumber, box };
-
-      items.set(pasted.id, pasted);
-      return cloneItem(pasted);
+      return addItems("paste", [targetPageNumber], box, clipboard)[0]!;
     },
 
     remove(id: string): void {

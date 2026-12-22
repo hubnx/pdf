@@ -103,22 +103,39 @@ test("move, resize with aspect lock, ink colour update, copy/paste, and delete w
 
   expect(pastedFirst.id).not.toBe(field!.id);
   expect(pastedFirst.box).toEqual({ x: 0.8, y: 0.9, width: 0.2, height: 0.1 });
-  expect(pastedFirst.kind === "empty-signature-field" && pastedFirst.fieldName).toBe(
-    "ClientSignature_2",
-  );
-  expect(pastedSecond.kind === "empty-signature-field" && pastedSecond.fieldName).toBe(
-    "ClientSignature_3",
-  );
-  expect(pastedPageThree.pageNumber).toBe(3);
-  expect(pastedPageThree.kind === "empty-signature-field" && pastedPageThree.fieldName).toBe(
-    "ClientSignature_2",
-  );
+  expect(pastedFirst).toMatchObject({ kind: "empty-signature-field", fieldName: "ClientSignature_2" });
+  expect(pastedSecond).toMatchObject({ kind: "empty-signature-field", fieldName: "ClientSignature_3" });
+  expect(pastedPageThree).toMatchObject({ kind: "empty-signature-field", fieldName: "ClientSignature_4", pageNumber: 3 });
 
   board.remove(signatureId);
   expect(board.list().some((item) => item.id === signatureId)).toBe(false);
 });
 
-test("invalid IDs, empty paste, duplicate fields, and recolouring a picture seal fail loudly", () => {
+const witnessField = {
+  box: { x: 0.3, y: 0.3, width: 0.2, height: 0.08 },
+  payload: { kind: "empty-signature-field", fieldName: "Witness", promptLabel: "Witness", required: false },
+} as const;
+
+test("placing fields across pages assigns independent names and skips names used elsewhere", () => {
+  const board = makeBoard(4);
+  board.placeAcrossPages({
+    target: { mode: "one", pageNumber: 4 },
+    box: witnessField.box,
+    payload: { ...witnessField.payload, fieldName: "Witness_2" },
+  });
+  const fields = board.placeAcrossPages({ ...witnessField, target: { mode: "chosen", expression: "1-3" } });
+  expect(fields).toMatchObject([{ fieldName: "Witness" }, { fieldName: "Witness_3" }, { fieldName: "Witness_4" }]);
+});
+
+test.each(["1-2", "2-3"])("a field name used on page 1 cannot be reused on pages %s", expression => {
+  const board = makeBoard(3);
+  const original = board.placeAcrossPages({ ...witnessField, target: { mode: "one", pageNumber: 1 } });
+  expect(() => board.placeAcrossPages({ ...witnessField, target: { mode: "chosen", expression } }))
+    .toThrow(DuplicateFieldNameError);
+  expect(board.list()).toEqual(original);
+});
+
+test("invalid IDs, empty paste, and recolouring a picture seal or field fail loudly", () => {
   const board = makeBoard(3);
   expect(() => board.paste()).toThrow(ClipboardEmptyError);
   expect(() => board.move({ id: "missing", x: 0.1, y: 0.1 })).toThrow(PlacementNotFoundError);
@@ -143,32 +160,8 @@ test("invalid IDs, empty paste, duplicate fields, and recolouring a picture seal
     height: 0.15,
   });
 
-  const [field] = board.placeAcrossPages({
-    target: { mode: "one", pageNumber: 1 },
-    box: { x: 0.3, y: 0.3, width: 0.2, height: 0.08 },
-    payload: {
-      kind: "empty-signature-field",
-      fieldName: "Witness",
-      promptLabel: "Witness",
-      required: false,
-    },
-  });
-  expect(() => board.setInkColour({ id: field!.id, inkColour: "blue" })).toThrow(
-    UnsupportedInkColourError,
-  );
-  expect(() =>
-    board.placeAcrossPages({
-      target: { mode: "chosen", expression: "1-2" },
-      box: { x: 0.3, y: 0.5, width: 0.2, height: 0.08 },
-      payload: {
-        kind: "empty-signature-field",
-        fieldName: "Witness",
-        promptLabel: "Witness",
-        required: false,
-      },
-    }),
-  ).toThrow(DuplicateFieldNameError);
-  expect(board.list({ pageNumber: 2 })).toEqual([]);
+  const [field] = board.placeAcrossPages({ ...witnessField, target: { mode: "one", pageNumber: 1 } });
+  expect(() => board.setInkColour({ id: field!.id, inkColour: "blue" })).toThrow(UnsupportedInkColourError);
 
   expect(() =>
     board.placeAcrossPages({

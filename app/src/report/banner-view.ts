@@ -68,10 +68,11 @@ export function renderReportBanner(options: {
     const legend = document.createElement("legend");
     showBadge(legend, item.badge);
     legend.append(item.fieldName, " · ", item.headline);
+    const displayed = Object.freeze({ ...entry });
     const fingerprint = document.createElement("p");
-    fingerprint.textContent = `SHA-256 ${entry.certificateFingerprintSha256}`;
+    fingerprint.textContent = `SHA-256 ${displayed.certificateFingerprintSha256}`;
     group.append(legend, item.details.join(" "), fingerprint);
-    if (!isCertificateTrusted(entry)) group.append(button(words.trust, onTrustCertificate?.bind(null, entry)));
+    if (!isCertificateTrusted(displayed)) group.append(button(words.trust, onTrustCertificate?.bind(null, displayed)));
     group.append(button(words.compare, onCompareRevision?.bind(null, entry)));
     details.append(group);
   });

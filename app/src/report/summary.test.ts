@@ -40,6 +40,7 @@ it.each([
   [{ timestampWarning: "Clock mismatch" }, /Clock mismatch/],
   [{ timestampWarning: "" }, /timestamp warning/i],
   [{ timestampWarning: "   " }, /timestamp warning/i],
+  [{ timestampWarning: "\u200b" }, /timestamp warning/i],
   [{ hasVerifiedTimestamp: false }, /no verified timestamp/i],
 ] as const)("%j gives an amber warning with the reason", (change, reason) => {
   const { badge, firstLine, reasons } = report(clean, { ...clean, ...change });

@@ -1,3 +1,4 @@
+import { isBlankText } from "../signature/type.ts";
 import type { DocumentVerificationResult, SignatureCheckEntry } from "./types.ts";
 
 export type ReportSeverity = "valid" | "warning" | "invalid";
@@ -73,7 +74,9 @@ function summarizeEntry(entry: SignatureCheckEntry) {
   const issues: string[] = [];
   if (validity !== "valid") issues.push(words[validity]);
   if (!entry.hasVerifiedTimestamp) issues.push(words.noTimestamp);
-  if (timestampWarning !== undefined) issues.push(timestampWarning.trim() || words.timestampWarning);
+  if (timestampWarning !== undefined) {
+    issues.push(isBlankText(timestampWarning) ? words.timestampWarning : timestampWarning.trim());
+  }
   const details = [words[integrity], trustLine, ...issues];
   const reasons: string[] = [];
   if (integrity !== "unchanged") reasons.push(words[integrity]);

@@ -32,6 +32,20 @@ it("the status has a word, icon and plain line with accessible signature details
   expect(disclosure.getAttribute("aria-expanded")).toBe("false");
 });
 
+it("Trust uses the displayed fingerprint even if the check entry changes", () => {
+  const container = document.createElement("div");
+  const entry = { ...signer, certificateFingerprintSha256: "AAA" };
+  const trusted: string[] = [];
+  renderReportBanner({
+    container, result: { ...result, signatures: [entry] },
+    onTrustCertificate: certificate => trusted.push(certificate.certificateFingerprintSha256),
+  });
+  entry.certificateFingerprintSha256 = "BBB";
+  expect(container.querySelector("fieldset p")!.textContent).toBe("SHA-256 AAA");
+  [...container.querySelectorAll("button")].find(button => button.textContent === "Trust this certificate")!.click();
+  expect(trusted).toEqual(["AAA"]);
+});
+
 it("an unreadable signing date keeps the red revocation banner visible", () => {
   const container = document.createElement("div");
   const revoked = { ...signer, validity: "revoked", signedAtIso: "unreadable" } as const;
