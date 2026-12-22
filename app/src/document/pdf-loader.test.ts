@@ -83,6 +83,7 @@ test("disabling a worker for one open never installs a main-thread handler for l
   const first = await openPdfDocument({ bytes });
   await first.destroy();
   vi.stubGlobal("window", {});
+  vi.stubGlobal("document", { baseURI: "https://pdf.example/" });
   // Only importing the worker on the main thread can set this marker.
   const workerUrl = vi.spyOn(URL.prototype, "href", "get")
     .mockReturnValueOnce("data:text/javascript,window.workerLoaded = true");

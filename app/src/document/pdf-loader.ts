@@ -1,5 +1,5 @@
 import {
-  getDocument, GlobalWorkerOptions, isValidExplicitDest, PasswordException, PasswordResponses,
+  getDocument, GlobalWorkerOptions, isValidExplicitDest, PasswordException, PasswordResponses, VerbosityLevel, version,
   type PDFDocumentProxy,
 } from "pdfjs-dist/legacy/build/pdf.mjs";
 import {
@@ -56,6 +56,13 @@ function wrapDocument(pdf: PDFDocumentProxy): LoadedPdfDocument {
   };
 }
 
+/** Where pdf.js fetches its own files in a browser: Vite's own server has the package, a build ships them (pdfjs-files.ts). */
+function pdfjsFileAddresses() {
+  const folder = import.meta.env.DEV ? "node_modules/pdfjs-dist/" : `assets/pdfjs-${version}/`;
+  const { href } = new URL(import.meta.env.BASE_URL + folder, document.baseURI);
+  return { cMapUrl: `${href}cmaps/`, standardFontDataUrl: `${href}standard_fonts/`, wasmUrl: `${href}wasm/`, iccUrl: `${href}iccs/` };
+}
+
 export async function openPdfDocument({
   bytes, password, maxBytes = DEFAULT_MAX_PDF_BYTES,
 }: {
@@ -70,10 +77,16 @@ export async function openPdfDocument({
 
   let task: ReturnType<typeof getDocument> | undefined;
   try {
-    if (typeof window !== "undefined") {
+    const inBrowser = typeof window !== "undefined";
+    if (inBrowser) {
       GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/legacy/build/pdf.worker.mjs", import.meta.url).href;
     }
-    const options = { data: new Uint8Array(bytes), password, isEvalSupported: false, useSystemFonts: true };
+    const options = {
+      data: new Uint8Array(bytes), password, isEvalSupported: false, useSystemFonts: true,
+      // pdf.js's warnings can quote the document.
+      verbosity: VerbosityLevel.ERRORS,
+      ...(inBrowser && pdfjsFileAddresses()),
+    };
     task = getDocument(options);
     return wrapDocument(await task.promise);
   } catch (error) {
