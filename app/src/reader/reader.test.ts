@@ -35,6 +35,7 @@ function fakeView() {
     goToPage: vi.fn((page: number) => { state.currentPage = page; report(state); }),
     setZoom: vi.fn((zoom: unknown) => { if (typeof zoom === "number") state.zoom = zoom; report(state); }),
     focus: vi.fn(),
+    marks: { getState: () => ({ tool: null, canUndo: false, canRedo: false }), setTool: vi.fn(), addInView: vi.fn(), undo: vi.fn(), redo: vi.fn() },
     destroy: vi.fn(),
   };
   vi.mocked(showPages).mockImplementation(({ onChange }) => { report = onChange; onChange(state); return view; });

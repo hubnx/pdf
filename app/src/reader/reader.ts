@@ -75,7 +75,7 @@ export function createReader({ container }: { container: HTMLElement }): Reader 
     }
     container.replaceChildren(toolbar, problem, pages);
     view = showPages({
-      container: pages, document, label: words.reader.pages, onChange: showState,
+      container: pages, document, label: words.reader.pages, onChange: showState, onMarksChange: () => {},
       onExternalLink: (url) => askBeforeOpeningLink({ ownerDocument, url }),
     });
     closeCurrent = () => {

@@ -1,5 +1,5 @@
-// The one module that knows pdf.js's viewer: continuous pages, their text, links and form fields. The library loads
-// first, because its viewer reads it from globalThis.
+// The one module that knows pdf.js's viewer: continuous pages, their text, links and form fields. (Its mark editors:
+// marks.ts.) The library loads first, because its viewer reads it from globalThis.
 import { AnnotationMode } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { EventBus, PDFLinkService, PDFViewer } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 import "pdfjs-dist/legacy/web/pdf_viewer.css";
@@ -7,6 +7,7 @@ import { pdfjsDocumentOf, type LoadedPdfDocument } from "../document/pdf-loader.
 import { words } from "../words.ts";
 import { keepAnswers } from "./fields.ts";
 import { askOnUse } from "./links.ts";
+import { createMarks, type Marks, type MarksState } from "./marks.ts";
 
 /** A number is a share of the page's real size: 1 is 100%. */
 export type Zoom = "automatic" | "fit-width" | "fit-page" | number;
@@ -15,6 +16,7 @@ export interface PageViewState { currentPage: number; zoom: number }
 
 export interface PageView {
   readonly pageCount: number;
+  readonly marks: Marks;
   getState(): PageViewState;
   goToPage(pageNumber: number): void;
   setZoom(zoom: Zoom): void;
@@ -42,12 +44,13 @@ class AskingLinkService extends PDFLinkService {
 
 const namedZooms = { automatic: "auto", "fit-width": "page-width", "fit-page": "page-fit" } as const;
 
-export function showPages({ container, document, label, onChange, onExternalLink }: {
+export function showPages({ container, document, label, onChange, onMarksChange, onExternalLink }: {
   container: HTMLElement;
   document: LoadedPdfDocument;
   /** What a screen reader calls the pages. */
   label: string;
   onChange: (state: PageViewState) => void;
+  onMarksChange: (state: MarksState) => void;
   onExternalLink: (url: string) => void;
 }): PageView {
   const pdf = pdfjsDocumentOf(document);
@@ -75,6 +78,7 @@ export function showPages({ container, document, label, onChange, onExternalLink
   const getState = () => ({ currentPage: viewer.currentPageNumber, zoom: viewer.currentScale });
   const report = () => onChange(getState());
   const { signal } = listeners;
+  const marks = createMarks({ viewer, eventBus, scroller, signal, onChange: onMarksChange });
   eventBus.on("pagesinit", () => { viewer.currentScaleValue = namedZooms.automatic; report(); }, { signal });
   eventBus.on("pagechanging", report, { signal });
   eventBus.on("scalechanging", report, { signal });
@@ -94,6 +98,7 @@ export function showPages({ container, document, label, onChange, onExternalLink
 
   return {
     pageCount: document.pageCount,
+    marks,
     getState,
     goToPage(pageNumber) { viewer.currentPageNumber = Math.min(document.pageCount, Math.max(1, Math.round(pageNumber))); },
     setZoom(zoom) { viewer.currentScaleValue = typeof zoom === "number" ? String(zoom) : namedZooms[zoom]; },

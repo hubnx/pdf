@@ -1,0 +1,8 @@
+/* Marks and form fields work at the same time: the mark layer lets clicks through, except on a mark. */
+.annotationEditorLayer:is(.signatureEditing, .stampEditing) { pointer-events: none; }
+.annotationEditorLayer:is(.signatureEditing, .stampEditing) > div { pointer-events: auto; }
+.annotationLayer.disabled section { pointer-events: auto; }
+/* A mark lies on top of a form field, as on paper: the fields keep their own order to themselves. */
+.annotationLayer { z-index: 0; }
+/* While a tool waits for its place, a click anywhere on a page belongs to it. */
+.placing-mark .annotationEditorLayer { pointer-events: auto; cursor: crosshair; }
