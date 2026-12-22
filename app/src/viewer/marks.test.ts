@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { AnnotationEditorLayer, AnnotationEditorType } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { EventBus, PDFPageView } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
-import { expect, onTestFinished, test, vi } from "vitest";
-import { measureLetters, middleOf, openPages, settled, signature, text, tick } from "./marks-fixture.ts";
+import { expect, test, vi } from "vitest";
+import { measureLetters, middleOf, openPages, press, settled, signature, text, tick } from "./marks-fixture.ts";
 import { shapeNames } from "./shapes.ts";
 
 test("Rule: from the keyboard every shape goes to the middle of what's on screen of the page", async () => {
@@ -69,7 +69,7 @@ test("Rule: Undo and Redo are there when there is something to undo, and a page 
   page.remove();
   await draw();
   expect(saved()).toHaveLength(2);
-  expect(undoSteps()).toBe(2);
+  expect(await undoSteps()).toBe(2);
   expect(saved()).toHaveLength(0);
   expect(marks.getState()).toMatchObject({ canUndo: false, canRedo: true });
 });
@@ -168,29 +168,40 @@ test("Rule: a line is as thick as its own PDF's zoom makes it, whatever PDF was 
   expect(Number(page.querySelector("[stroke-width]")!.getAttribute("stroke-width"))).toBeCloseTo(1.6 * 4);
 });
 
-test("Rule: Undo, Redo and Delete wait for the page on screen, so that a mark is never gone from the screen and still in the saved copy", async () => {
+test("Rule: Space on a mark opens no text box beside it", async () => {
+  const { marks, manager, draw } = await openPages();
+  await draw();
+  await marks.addInView(text);
+  await settled();
+  const [box] = manager.getEditors(0);
+  box.editorDiv.textContent = "Ada";
+  manager.commitOrRemove();
+  await settled();
+  press(" ");
+  expect([...manager.getEditors(0)]).toEqual([box]);
+});
+
+test("Rule: Undo, Redo, Delete and Escape also work while the page on screen isn't drawn yet, on the screen and in the saved copy", async () => {
   const { marks, manager, pdf, eventBus, draw } = await openPages();
   const { page } = await draw();
   await marks.addInView(tick);
   await marks.addInView(tick);
-  const [first, last] = manager.getEditors(0);
-  const press = (target: Element, key: string) => target.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: key === "z", bubbles: true, cancelable: true }));
+  const press = (target: Element, key: string) => target.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: key.length === 1, bubbles: true, cancelable: true }));
   const counts = () => [page.querySelectorAll(".inkEditor").length, pdf.annotationStorage.size];
-  expect(document.activeElement).toBe(last.div);
   // The reader has scrolled to a page that isn't drawn yet, and the mark still has the keyboard.
   eventBus.dispatch("pagechanging", { pageNumber: 2 });
-  press(last.div, "z");
-  press(last.div, "Delete");
-  marks.undo();
-  expect(counts()).toEqual([2, 2]);
-  await draw(2);
-  press(last.div, "z");
-  expect(counts()).toEqual([1, 1]);
-  marks.redo();
-  expect(counts()).toEqual([2, 2]);
+  press(document.activeElement!, "z");
+  await vi.waitFor(() => expect(counts()).toEqual([1, 1]));
+  manager.getEditors(0).next().value!.div.focus();
+  press(document.activeElement!, "y");
+  await vi.waitFor(() => expect(counts()).toEqual([2, 2]));
+  const [first, second] = manager.getEditors(0);
   first.div.focus();
   press(first.div, "Delete");
   expect(counts()).toEqual([1, 1]);
+  second.div.focus();
+  press(second.div, "Escape");
+  expect(manager.hasSelection).toBe(false);
 });
 
 test("Rule: typed words keep their size in the saved copy, also when their page is drawn again or taken away before they are done", async () => {
@@ -208,10 +219,9 @@ test("Rule: typed words keep their size in the saved copy, also when their page 
   div.hidden = true;
   eventBus.dispatch("scalechanging", { scale: 3 });
   expect(sizes()).toEqual([["Ada", 18, 12]]);
-  await settled();
-  marks.undo();
+  await marks.undo();
   expect(sizes()).toEqual([]);
-  marks.redo();
+  await marks.redo();
   expect(sizes()).toEqual([["Ada", 18, 12]]);
   div.hidden = false;
   await settled();

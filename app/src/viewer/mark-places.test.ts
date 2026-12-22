@@ -250,8 +250,9 @@ test("Rule: pdf.js's types are changed once, however many pages are drawn", asyn
   const { marks, manager, draw } = await openPages();
   await draw();
   await marks.addInView(text);
-  const [{ render }] = manager.getEditors(0);
+  const [{ render, unselect }] = manager.getEditors(0);
   await draw(2);
   await marks.addInView(text);
-  expect([...manager.getEditors(0)].at(-1).render).toBe(render);
+  const box = [...manager.getEditors(0)].at(-1);
+  expect([box.render, box.unselect]).toEqual([render, unselect]);
 });

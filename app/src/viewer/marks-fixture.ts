@@ -58,6 +58,7 @@ export async function openPages(more?: string) {
   scroller.getBoundingClientRect = () => new DOMRect(0, 0, 100, 200);
   let wanted = 0;
   const viewer = {
+    pdfDocument: pdf,
     currentPageNumber: 1,
     /** What pdf.js still has to do before it changes its mode. */
     drawn: Promise.resolve(),
@@ -71,7 +72,8 @@ export async function openPages(more?: string) {
       });
     },
   };
-  const marks = createMarks({ viewer: viewer as never, eventBus, scroller, signal: listeners.signal, onChange: () => {} });
+  const onChange = vi.fn();
+  const marks = createMarks({ viewer: viewer as never, eventBus, scroller, signal: listeners.signal, onChange });
   const manager = new AnnotationEditorUIManager(scroller, scroller, null, null, null, null, eventBus, pdf, null, null, false, false, false, null, null, false, false);
   onTestFinished(() => manager.destroy());
   eventBus.dispatch("annotationeditoruimanager", { uiManager: manager });
@@ -104,8 +106,8 @@ export async function openPages(more?: string) {
     return { page, div, remove };
   }
   const saved = () => [...manager.getEditors(0), ...manager.getEditors(1)].map((editor) => editor.serialize());
-  const undoSteps = () => { let steps = 0; while (marks.getState().canUndo) { marks.undo(); steps += 1; } return steps; };
-  return { marks, manager, pdf, viewer, eventBus, draw, saved, undoSteps, close: () => listeners.abort() };
+  const undoSteps = async () => { let steps = 0; while (marks.getState().canUndo) { await marks.undo(); steps += 1; } return steps; };
+  return { marks, manager, pdf, viewer, eventBus, draw, saved, undoSteps, onChange, close: () => listeners.abort() };
 }
 
 export const middleOf = ([left, bottom, right, top]: number[]) => [(left! + right!) / 2, (bottom! + top!) / 2].map(Math.round);

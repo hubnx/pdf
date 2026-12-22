@@ -4,6 +4,7 @@ import type { EventBus, PDFViewer } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 import { takesWords } from "../keys/takes-words.ts";
 import "./marks.css";
 import { adaptEditors, isOnMark, toRgb, type MarkCopy, type MarkLayer } from "./mark-editors.ts";
+import { keepHistory, type MarkHistory } from "./mark-history.ts";
 import { pasteMarks, readCopies } from "./pasted-marks.ts";
 import { placeShape, type ShapeName } from "./shapes.ts";
 
@@ -24,8 +25,8 @@ export interface Marks {
   setTool(tool: NewMark | null): Promise<void>;
   /** The keyboard's way: adds the mark in the middle of what's on screen of the page, ready for the arrow keys. */
   addInView(mark: NewMark): Promise<void>;
-  undo(): void;
-  redo(): void;
+  undo(): Promise<void>;
+  redo(): Promise<void>;
 }
 
 /** A place on the screen, as a pointer event gives it. */
@@ -50,16 +51,14 @@ export function createMarks({ viewer, eventBus, scroller, signal, onChange }: {
   onChange: (state: MarksState) => void;
 }): Marks {
   let manager: AnnotationEditorUIManager | undefined;
+  let history: MarkHistory | undefined;
   let state: MarksState = { tool: null, canUndo: false, canRedo: false };
   const update = (changes: Partial<MarksState>) => { state = { ...state, ...changes }; onChange(state); };
 
   eventBus.on("annotationeditoruimanager", ({ uiManager }: { uiManager: AnnotationEditorUIManager }) => {
     manager = uiManager;
     adaptEditors(uiManager, { onTextClick: (layer, event) => { if (state.tool?.kind === "text") void placeTool(layer, event); } });
-  }, { signal });
-  eventBus.on("editingstateschanged", ({ details }: { details: { hasSomethingToUndo: boolean; hasSomethingToRedo: boolean } }) => {
-    const { hasSomethingToUndo: canUndo, hasSomethingToRedo: canRedo } = details;
-    if (canUndo !== state.canUndo || canRedo !== state.canRedo) update({ canUndo, canRedo });
+    history = keepHistory({ manager: uiManager, viewer, scroller, signal, layerOnScreen, onChange: update });
   }, { signal });
 
   // The mode pdf.js is in or on its way to. It takes a moment to change.
@@ -90,7 +89,7 @@ export function createMarks({ viewer, eventBus, scroller, signal, onChange }: {
       const lines = { curves, width: pageAcross, height: pageDown };
       const editor = layer.createAndAddNewEditor(point, true, { signatureData: { lines, mustSmooth: false, areContours: true, description, uuid: null, heightInPage: height * size } });
       editor._drawingOptions.updateProperties({ fill: mark.colour });
-      editor.parent.drawLayer.updateProperties(editor._drawId, editor._drawingOptions.toSVGProperties());
+      editor.parent!.drawLayer.updateProperties(editor._drawId, editor._drawingOptions.toSVGProperties());
       return;
     }
     const page = [pageX, pageY, pageX + pageWidth, pageY + pageHeight] as const;
@@ -190,7 +189,7 @@ export function createMarks({ viewer, eventBus, scroller, signal, onChange }: {
       const layer = await layerOnScreen();
       if (layer && choice === choices) await add({ mark, layer, place: placeOn(layer, middleOf(layer)), isClick: false });
     },
-    undo: () => { manager?.undo(); },
-    redo: () => { manager?.redo(); },
+    undo: async () => history?.undo(),
+    redo: async () => history?.redo(),
   };
 }
