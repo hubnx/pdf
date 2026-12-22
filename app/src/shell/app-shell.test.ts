@@ -39,6 +39,7 @@ function mount(initialRecent: RecentFileEntry[] = []) {
   if (initialRecent.length > 0) items.set(recentFilesStorageKey, JSON.stringify(initialRecent));
   const recentFiles = createRecentFilesStore({
     storage: { getItem: (key) => items.get(key) ?? null, setItem: (key, value) => items.set(key, value) },
+    locks: undefined,
   });
   const onOpenFile = vi.fn();
   const onOpenRecent = vi.fn();
@@ -252,7 +253,6 @@ test("Rule: blocked or corrupt localStorage never stops mounting and shows the s
   const corruptNotice = corruptContainer.querySelector<HTMLElement>(".recent-notice");
   expect(corruptNotice?.hidden).toBe(false);
   expect(corruptNotice?.textContent).toBe(words.start.recentStorageError);
-  expect(corruptStorage.getItem(recentFilesStorageKey)).toBe("[]");
   expect(errorLog).toHaveBeenCalledTimes(2);
 });
 

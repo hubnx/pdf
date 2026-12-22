@@ -56,7 +56,7 @@ export function bootApp(options?: { container?: HTMLElement; browserWindow?: App
   const locks = readBrowserLocks(browserWindow);
   const recentFiles = createRecentFilesStore({
     storage: rawStorage,
-    ...(locks ? { locks } : {}),
+    locks,
     onStorageError: (error) => {
       console.error(error.name, error.message);
       storageNotice = words.start.recentStorageError;

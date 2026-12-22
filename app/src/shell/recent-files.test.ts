@@ -43,7 +43,7 @@ function entry(id: string, name = `${id}.pdf`): RecentFileEntry {
 
 test("Rule: recent files stay deduplicated, ordered newest-first, and bounded", async () => {
   const storage = memoryStorage();
-  const store = createRecentFilesStore({ storage, maxEntries: 3 });
+  const store = createRecentFilesStore({ storage, locks: undefined, maxEntries: 3 });
 
   await store.record(entry("a"));
   await store.record(entry("b"));
@@ -57,7 +57,7 @@ test("Rule: recent files stay deduplicated, ordered newest-first, and bounded", 
   await store.record(entry("d"));
   expect(store.list().map((item) => item.id)).toEqual(["d", "a", "c"]);
 
-  const reloaded = createRecentFilesStore({ storage, maxEntries: 3 });
+  const reloaded = createRecentFilesStore({ storage, locks: undefined, maxEntries: 3 });
   expect(reloaded.list().map((item) => item.id)).toEqual(["d", "a", "c"]);
 
   await reloaded.remove("a");
@@ -68,18 +68,30 @@ test("Rule: recent files stay deduplicated, ordered newest-first, and bounded", 
 });
 
 test.each(["{not-valid-json", '{"not":"an-array"}', '[{"id":123}]'])(
-  "Rule: corrupt storage (%j) recovers cleanly and reports the error",
-  (corruptPayload) => {
+  "Rule: corrupt storage (%j) is reported, and only the next change, inside the lock, replaces it",
+  async (corruptPayload) => {
     const storage = memoryStorage(corruptPayload);
     const onStorageError = vi.fn();
 
-    const store = createRecentFilesStore({ storage, onStorageError });
+    const locks = memoryLocks();
+    const store = createRecentFilesStore({ storage, locks, onStorageError });
     expect(store.list()).toEqual([]);
-    expect(storage.items.get(recentFilesStorageKey)).toBe("[]");
+    expect(storage.items.get(recentFilesStorageKey)).toBe(corruptPayload);
     expect(onStorageError).toHaveBeenCalledTimes(1);
     expect(onStorageError.mock.calls[0]?.[0]).toBeInstanceOf(RecentFilesStorageError);
+
+    await store.record(entry("a"));
+    expect(locks.requestedNames).toEqual([recentFilesStorageKey]);
+    expect(createRecentFilesStore({ storage, locks }).list().map((item) => item.id)).toEqual(["a"]);
   },
 );
+
+test("Rule: only a file's name, size and times are kept, never anything else about it", async () => {
+  const storage = memoryStorage();
+  const withContents = { ...entry("a"), contents: "%PDF-1.7" };
+  await createRecentFilesStore({ storage, locks: undefined }).record(withContents);
+  expect(JSON.parse(storage.items.get(recentFilesStorageKey)!)).toEqual([entry("a")]);
+});
 
 test("Rule: concurrent writes from two tabs are serialized so neither overwrites the other's additions", async () => {
   const backing = memoryStorage();
@@ -115,8 +127,8 @@ test("Rule: concurrent writes from two tabs are serialized so neither overwrites
 
 test("Rule: changes read the latest stored list so two tabs keep each other's entries", async () => {
   const storage = memoryStorage();
-  const tabA = createRecentFilesStore({ storage, maxEntries: 5 });
-  const tabB = createRecentFilesStore({ storage, maxEntries: 5 });
+  const tabA = createRecentFilesStore({ storage, locks: undefined, maxEntries: 5 });
+  const tabB = createRecentFilesStore({ storage, locks: undefined, maxEntries: 5 });
 
   await tabA.record(entry("a"));
   await tabB.record(entry("b"));
@@ -143,7 +155,7 @@ test("Rule: storage failures keep memory and storage consistent and report the e
     },
   };
   const onStorageError = vi.fn();
-  const store = createRecentFilesStore({ storage, onStorageError });
+  const store = createRecentFilesStore({ storage, locks: undefined, onStorageError });
   await store.record(entry("a"));
 
   // Block storage reads while inspecting memory so list() cannot mask an incorrect in-memory mutation.
