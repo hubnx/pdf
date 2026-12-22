@@ -20,7 +20,7 @@ async function toldPdfjs() {
   vi.stubEnv("DEV", false);
   vi.stubGlobal("window", {});
   vi.stubGlobal("document", { baseURI: "https://pdf.example/app/" });
-  vi.mocked(getDocument).mockReturnValueOnce({ promise: Promise.resolve({ numPages: 1 }) } as never);
+  vi.mocked(getDocument).mockReturnValueOnce({ promise: Promise.resolve({ numPages: 1, getPage: async () => {} }) } as never);
   await openPdfDocument({ bytes: new TextEncoder().encode("%PDF-1.7") });
   return vi.mocked(getDocument).mock.lastCall![0] as Record<string, unknown>;
 }

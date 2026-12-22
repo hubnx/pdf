@@ -2,7 +2,7 @@ import { expect, test, vi } from "vitest";
 import {
   InvalidPdfError, PdfIncorrectPasswordError, PdfLoadFailedError, PdfPasswordRequiredError, PdfTooLargeError,
 } from "./pdf-errors.ts";
-import { hasPdfHeader, openPdfDocument } from "./pdf-loader.ts";
+import { hasPdfHeader, MAX_PDF_PAGES, openPdfDocument, pdfjsDocumentOf } from "./pdf-loader.ts";
 
 const encoder = new TextEncoder();
 
@@ -15,15 +15,19 @@ const encryption = `<< /Filter /Standard /V 5 /R 6 /Length 256 /P -4
 /U <84c0fcd32126a2c16deb285b27448000f87b40f9d859a6fae6d670ed5e01c5f51e073f4ba2a18edb859607ce436346fe>
 /UE <7edfe5b3b80891bb0eefc2d554bd8642d980d19adb482d6243207dca35cdb340> >>`;
 
-function onePagePdf({ encryptionDictionary, catalogFragment = "" }: {
+function onePagePdf({ encryptionDictionary, catalogFragment = "", kids = "[3 0 R] /Count 1", more = [] }: {
   encryptionDictionary?: string;
   catalogFragment?: string;
+  kids?: string;
+  /** The objects from number 4 on. */
+  more?: readonly string[];
 } = {}) {
   let pdf = "%PDF-1.7\n";
   const objects = [
     `<< /Type /Catalog /Pages 2 0 R ${catalogFragment} >>`,
-    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    `<< /Type /Pages /Kids ${kids} >>`,
     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 200] /Resources << >> >>",
+    ...more,
   ];
   if (encryptionDictionary) objects.push(encryptionDictionary);
   const rows = objects.map((object, index) => {
@@ -125,4 +129,38 @@ test("password failures have typed errors that never echo the password", async (
 test("unexpected load failures expose only a fixed message", async () => {
   const bytes = encoder.encode("%PDF-1.7\nbroken");
   await expect(openPdfDocument({ bytes, password: "secret" })).rejects.toEqual(new PdfLoadFailedError());
+});
+
+test("a PDF that says it has a page but holds none fails to open, instead of showing nothing", async () => {
+  await expect(openPdfDocument({ bytes: onePagePdf({ kids: "[] /Count 1" }) })).rejects.toThrow(PdfLoadFailedError);
+});
+
+test("a PDF that claims more pages than the window can hold is too large, though its first and last page are there", async ({ onTestFinished }) => {
+  const claims = (pages: number) => onePagePdf({
+    kids: `[3 0 R 4 0 R 5 0 R] /Count ${pages}`,
+    more: [`<< /Type /Pages /Parent 2 0 R /Kids [] /Count ${pages - 2} >>`, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 200] /Resources << >> >>"],
+  });
+  const document = await openPdfDocument({ bytes: claims(MAX_PDF_PAGES) });
+  onTestFinished(() => document.destroy());
+  expect(document.pageCount).toBe(MAX_PDF_PAGES);
+  await expect(openPdfDocument({ bytes: claims(MAX_PDF_PAGES + 1) })).rejects.toThrow(PdfTooLargeError);
+});
+
+test("a load nobody waits for any more stops, whether it has begun or not", async () => {
+  await expect(openPdfDocument({ bytes: onePagePdf(), signal: AbortSignal.abort() })).rejects.toThrow(PdfLoadFailedError);
+  const waiting = new AbortController();
+  const load = openPdfDocument({ bytes: onePagePdf(), signal: waiting.signal });
+  waiting.abort();
+  await expect(load).rejects.toThrow(PdfLoadFailedError);
+});
+
+test("a load also stops while its first page is still being read", async ({ onTestFinished }) => {
+  const document = await openPdfDocument({ bytes: onePagePdf() });
+  const readsPage = vi.spyOn(Object.getPrototypeOf(pdfjsDocumentOf(document)), "getPage").mockReturnValue(new Promise(() => {}));
+  onTestFinished(() => { readsPage.mockRestore(); return document.destroy(); });
+  const waiting = new AbortController();
+  const load = openPdfDocument({ bytes: onePagePdf(), signal: waiting.signal });
+  await vi.waitFor(() => expect(readsPage).toHaveBeenCalled());
+  waiting.abort();
+  await expect(load).rejects.toThrow(PdfLoadFailedError);
 });

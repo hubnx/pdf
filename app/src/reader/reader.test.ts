@@ -1,0 +1,175 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { PdfPasswordRequiredError } from "../document/pdf-errors.ts";
+import { DEFAULT_MAX_PDF_BYTES, openPdfDocument, type LoadedPdfDocument } from "../document/pdf-loader.ts";
+import { startDownload } from "../local-download/download.ts";
+import { showPages, type PageViewState } from "../viewer/page-view.ts";
+import { words } from "../words.ts";
+import { createReader } from "./reader.ts";
+
+// pdf.js's viewer needs a real layout, so the browser check covers it; these tests cover what the reader does around it.
+vi.mock("../viewer/page-view.ts", () => ({ showPages: vi.fn() }));
+vi.mock("../local-download/download.ts", () => ({ startDownload: vi.fn() }));
+vi.mock("../document/pdf-loader.ts", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../document/pdf-loader.ts")>(),
+  openPdfDocument: vi.fn(),
+}));
+
+const pdfFile = (name = "lease.pdf") => new File(["%PDF-1.7"], name, { type: "application/pdf" });
+
+function fakeDocument(pageCount = 3) {
+  return {
+    pageCount,
+    saveBytes: vi.fn(async () => new Uint8Array([1, 2, 3])),
+    destroy: vi.fn(async () => {}),
+  } as unknown as LoadedPdfDocument & Record<"saveBytes" | "destroy", ReturnType<typeof vi.fn>>;
+}
+
+function fakeView() {
+  const state: PageViewState = { currentPage: 1, zoom: 1 };
+  let report: (state: PageViewState) => void = () => {};
+  const view = {
+    pageCount: 3,
+    getState: () => state,
+    goToPage: vi.fn((page: number) => { state.currentPage = page; report(state); }),
+    setZoom: vi.fn((zoom: unknown) => { if (typeof zoom === "number") state.zoom = zoom; report(state); }),
+    destroy: vi.fn(),
+  };
+  vi.mocked(showPages).mockImplementation(({ onChange }) => { report = onChange; onChange(state); return view; });
+  return view;
+}
+
+let container: HTMLElement;
+beforeEach(() => {
+  container = document.createElement("main");
+  document.body.append(container);
+});
+afterEach(() => {
+  document.body.replaceChildren();
+  vi.resetAllMocks();
+});
+
+const button = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+const downloadButton = () => [...container.querySelectorAll("button")].find((item) => item.textContent === words.reader.download)!;
+
+test("Rule: an opened PDF shows its pages with working page and zoom controls", async () => {
+  const view = fakeView();
+  vi.mocked(openPdfDocument).mockResolvedValue(fakeDocument());
+  const reader = createReader({ container });
+
+  expect(await reader.open(pdfFile())).toEqual({ status: "open" });
+  expect(container.textContent).toContain(words.reader.pageCount(3));
+  expect(button(words.reader.previousPage).disabled).toBe(true);
+
+  button(words.reader.nextPage).click();
+  expect(view.goToPage).toHaveBeenLastCalledWith(2);
+  expect(button(words.reader.previousPage).disabled).toBe(false);
+
+  const pageField = container.querySelector<HTMLInputElement>(".page-field")!;
+  expect(pageField.value).toBe("2");
+  pageField.focus();
+  view.goToPage(1);
+  expect(pageField.value).toBe("2");
+  pageField.blur();
+  expect(pageField.value).toBe("1");
+  pageField.value = "3";
+  pageField.dispatchEvent(new Event("change"));
+  expect(view.goToPage).toHaveBeenLastCalledWith(3);
+  expect(button(words.reader.nextPage).disabled).toBe(true);
+  pageField.value = "";
+  pageField.dispatchEvent(new Event("change"));
+  expect(pageField.value).toBe("3");
+
+  button(words.reader.zoomIn).click();
+  expect(view.setZoom).toHaveBeenLastCalledWith(1.25);
+  const zoomSelect = container.querySelector<HTMLSelectElement>(".zoom-select")!;
+  expect(zoomSelect.selectedOptions[0]?.textContent).toBe("125%");
+  zoomSelect.value = "fit-width";
+  zoomSelect.dispatchEvent(new Event("change"));
+  expect(view.setZoom).toHaveBeenLastCalledWith("fit-width");
+});
+
+test("Rule: closing destroys the pages and the document once, and leaves nothing of the PDF on screen", async () => {
+  const view = fakeView();
+  const pdf = fakeDocument();
+  vi.mocked(openPdfDocument).mockResolvedValue(pdf);
+  const reader = createReader({ container });
+  await reader.open(pdfFile());
+
+  reader.close();
+  reader.close();
+  expect(view.destroy).toHaveBeenCalledTimes(1);
+  expect(pdf.destroy).toHaveBeenCalledTimes(1);
+  expect(container.childElementCount).toBe(0);
+});
+
+test("Rule: a PDF that finishes loading after another was opened, or after closing, never appears", async () => {
+  fakeView();
+  const slow = fakeDocument();
+  const quick = fakeDocument();
+  let finishSlow!: (document: LoadedPdfDocument) => void;
+  vi.mocked(openPdfDocument)
+    .mockImplementationOnce(() => new Promise((resolve) => { finishSlow = resolve; }))
+    .mockResolvedValueOnce(quick);
+  const reader = createReader({ container });
+
+  const first = reader.open(pdfFile("slow.pdf"));
+  await vi.waitFor(() => expect(openPdfDocument).toHaveBeenCalledTimes(1), { timeout: 10_000 });
+  expect(await reader.open(pdfFile("quick.pdf"))).toEqual({ status: "open" });
+  expect(vi.mocked(openPdfDocument).mock.calls[0]![0].signal!.aborted).toBe(true);
+  finishSlow(slow);
+  expect(await first).toEqual({ status: "replaced" });
+  expect(slow.destroy).toHaveBeenCalledTimes(1);
+  expect(quick.destroy).not.toHaveBeenCalled();
+  expect(showPages).toHaveBeenCalledTimes(1);
+});
+
+test("Rule: a file that can't be opened says why in plain words, and one too large is never read", async () => {
+  const reader = createReader({ container });
+  vi.mocked(openPdfDocument).mockRejectedValueOnce(new PdfPasswordRequiredError());
+  expect(await reader.open(pdfFile())).toEqual({ status: "failed", message: "Enter the password to open this PDF." });
+
+  vi.mocked(openPdfDocument).mockRejectedValueOnce(new Error("internal detail"));
+  expect(await reader.open(pdfFile())).toEqual({ status: "failed", message: words.reader.openFailed });
+
+  const large = pdfFile();
+  Object.defineProperty(large, "size", { value: DEFAULT_MAX_PDF_BYTES + 1 });
+  const read = vi.spyOn(large, "arrayBuffer");
+  expect(await reader.open(large)).toEqual({ status: "failed", message: "This PDF is too large to open." });
+  expect(read).not.toHaveBeenCalled();
+  expect(container.childElementCount).toBe(0);
+});
+
+test("Rule: a PDF whose pages can't be shown is closed again, and says so", async () => {
+  const pdf = fakeDocument();
+  vi.mocked(openPdfDocument).mockResolvedValue(pdf);
+  vi.mocked(showPages).mockImplementation(() => { throw new Error("internal detail"); });
+  const reader = createReader({ container });
+  expect(await reader.open(pdfFile())).toEqual({ status: "failed", message: words.reader.openFailed });
+  expect(pdf.destroy).toHaveBeenCalledTimes(1);
+  expect(container.childElementCount).toBe(0);
+});
+
+test("Rule: Download hands over the filled copy under its own name, and a failure keeps the PDF open", async () => {
+  fakeView();
+  const pdf = fakeDocument();
+  vi.mocked(openPdfDocument).mockResolvedValue(pdf);
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const reader = createReader({ container });
+  await reader.open(pdfFile("Lease 2027.PDF"));
+
+  downloadButton().click();
+  await vi.waitFor(() => {
+    expect(startDownload).toHaveBeenCalledWith(expect.objectContaining({
+      kind: "pdf", bytes: new Uint8Array([1, 2, 3]), baseName: "Lease 2027 (filled)",
+    }));
+  }, { timeout: 10_000 });
+
+  pdf.saveBytes.mockRejectedValueOnce(new Error("private file text"));
+  downloadButton().click();
+  const problem = container.querySelector<HTMLElement>('[role="alert"]')!;
+  await vi.waitFor(() => expect(problem.hidden).toBe(false), { timeout: 10_000 });
+  expect(problem.textContent).toBe(words.reader.downloadFailed);
+  expect(pdf.destroy).not.toHaveBeenCalled();
+  expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain("private file text");
+});

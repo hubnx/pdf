@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import viteConfig from "../../vite.config.ts";
 import { bootApp } from "../main.ts";
+import * as reader from "../reader/reader.ts";
 import { words } from "../words.ts";
 import { mountAppShell, type AppShell, type SidePanelTab } from "./app-shell.ts";
 import { createRecentFilesStore, recentFilesStorageKey, type RecentFileEntry } from "./recent-files.ts";
@@ -178,6 +179,13 @@ test("Rule: non-PDF drops are refused with a plain message while valid PDFs, cal
     expect(recentFiles.list()).toEqual([recent]);
   }
 
+  const unreadable = fixtureFile("moved.pdf");
+  vi.spyOn(unreadable, "slice").mockImplementation(() => { throw new DOMException("Gone", "NotFoundError"); });
+  for (const file of [fixtureFile("scan", "application/octet-stream"), unreadable]) {
+    dispatchDrop(dropZone, file);
+    await vi.waitFor(() => expect(onOpenFile).toHaveBeenLastCalledWith(file), { timeout: 10_000 });
+  }
+
   const untypedPdf = fixtureFile("dropped.pdf", "");
   dropZone.dispatchEvent(new Event("dragenter", { bubbles: true, cancelable: true }));
   expect(dropZone.dataset.dragOver).toBe("true");
@@ -213,11 +221,12 @@ test("Rule: non-PDF drops are refused with a plain message while valid PDFs, cal
   shell.destroy();
   activeShell = null;
   expect(container.childElementCount).toBe(0);
-  onOpenFile.mockClear();
   onThemeChange.mockClear();
+  // A listener that outlived the shell would start reading the file at once, before any callback.
+  const startReading = vi.spyOn(pickedPdf, "slice");
   fileInput.dispatchEvent(new Event("change"));
   themeSelect.dispatchEvent(new Event("change"));
-  expect(onOpenFile).not.toHaveBeenCalled();
+  expect(startReading).not.toHaveBeenCalled();
   expect(onThemeChange).not.toHaveBeenCalled();
 });
 
@@ -256,12 +265,19 @@ test("Rule: blocked or corrupt localStorage never stops mounting and shows the s
   expect(errorLog).toHaveBeenCalledTimes(2);
 });
 
-test("Rule: opening a recent entry updates its opening time and moves it to the top", async () => {
+test("Rule: a recent entry asks for its file again, since the app keeps no copy, and only a PDF that opened is recorded", async () => {
   const newer = fixtureRecent("new-1", "newer.pdf", "2026-12-20T12:00:00.000Z");
-  const older = fixtureRecent("old-1", "older.pdf", "2026-12-19T08:00:00.000Z");
+  const older = fixtureRecent(`older.pdf:8:${fixedLastModified}`, "older.pdf", "2026-12-19T08:00:00.000Z");
   const storage = fakeStorage({ [recentFilesStorageKey]: JSON.stringify([newer, older]) });
+  const stored = () => (JSON.parse(storage.getItem(recentFilesStorageKey) ?? "[]") as RecentFileEntry[]);
   const container = document.createElement("div");
   document.body.append(container);
+  const openFile = vi.spyOn(reader, "createReader").mockReturnValue({
+    open: vi.fn()
+      .mockResolvedValueOnce({ status: "failed", message: "This PDF couldn't be opened." })
+      .mockResolvedValueOnce({ status: "open" }),
+    close: vi.fn(),
+  });
 
   const reopenedAt = "2026-12-20T18:30:00.000Z";
   activeShell = bootApp({
@@ -269,21 +285,27 @@ test("Rule: opening a recent entry updates its opening time and moves it to the 
     browserWindow: { document, matchMedia: window.matchMedia.bind(window), localStorage: storage },
     now: () => new Date(reopenedAt),
   });
+  const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+  const chooserOpened = vi.spyOn(fileInput, "click").mockImplementation(() => {});
+  container.querySelectorAll<HTMLButtonElement>(".recent-open")[1]!.click();
+  expect(chooserOpened).toHaveBeenCalledTimes(1);
+  expect(container.querySelector<HTMLElement>(".drop-error")?.textContent).toBe(words.start.chooseAgain("older.pdf"));
+  expect(container.querySelector<HTMLElement>(".shell-start")?.hidden).toBe(false);
 
-  const recentButtons = Array.from(container.querySelectorAll<HTMLButtonElement>(".recent-open"));
-  expect(recentButtons.map((button) => button.textContent)).toEqual(["newer.pdf", "older.pdf"]);
+  const dropZone = container.querySelector<HTMLElement>(".drop-zone")!;
+  dispatchDrop(dropZone, fixtureFile("older.pdf"));
+  await vi.waitFor(() => {
+    expect(container.querySelector<HTMLElement>(".drop-error")?.textContent).toBe("This PDF couldn't be opened.");
+  }, { timeout: 10_000 });
+  expect(stored().map((item) => item.name)).toEqual(["newer.pdf", "older.pdf"]);
 
-  recentButtons[1]!.click();
+  dispatchDrop(dropZone, fixtureFile("older.pdf"));
+  await vi.waitFor(() => {
+    expect(stored().map((item) => item.name)).toEqual(["older.pdf", "newer.pdf"]);
+    expect(stored()[0]?.openedAtIso).toBe(reopenedAt);
+  }, { timeout: 10_000 });
   expect(container.querySelector(".document-filename")?.textContent).toBe("older.pdf");
 
-  await vi.waitFor(() => {
-    const stored = JSON.parse(storage.getItem(recentFilesStorageKey) ?? "[]") as RecentFileEntry[];
-    expect(stored.map((item) => item.id)).toEqual(["old-1", "new-1"]);
-    expect(stored[0]?.openedAtIso).toBe(reopenedAt);
-  }, { timeout: 10_000 });
-
   container.querySelector<HTMLButtonElement>(".button-secondary")?.click();
-  expect(
-    Array.from(container.querySelectorAll<HTMLButtonElement>(".recent-open")).map((button) => button.textContent),
-  ).toEqual(["older.pdf", "newer.pdf"]);
+  expect(openFile.mock.results[0]?.value.close).toHaveBeenCalledTimes(1);
 });

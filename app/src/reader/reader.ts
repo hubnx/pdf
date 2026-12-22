@@ -1,0 +1,91 @@
+import "./reader.css";
+import { PdfTooLargeError } from "../document/pdf-errors.ts";
+import { DEFAULT_MAX_PDF_BYTES, openPdfDocument, type LoadedPdfDocument } from "../document/pdf-loader.ts";
+import { startDownload } from "../local-download/download.ts";
+import { elementMaker } from "../shell/element.ts";
+import { showPages, type PageView } from "../viewer/page-view.ts";
+import { words } from "../words.ts";
+import { makeToolbar } from "./toolbar.ts";
+
+export type OpenResult = { status: "open" } | { status: "replaced" } | { status: "failed"; message: string };
+
+export interface Reader {
+  open(file: File): Promise<OpenResult>;
+  close(): void;
+}
+
+function messageFor(error: unknown): string {
+  const known = error instanceof Error && "userMessage" in error ? error.userMessage : undefined;
+  return typeof known === "string" ? known : words.reader.openFailed;
+}
+
+/** Opens one PDF at a time into the container. Its bytes and pages never leave this window. */
+export function createReader({ container }: { container: HTMLElement }): Reader {
+  const element = elementMaker(container.ownerDocument);
+  let closeCurrent = () => {};
+
+  function close(): void {
+    closeCurrent();
+    closeCurrent = () => {};
+    container.replaceChildren();
+  }
+
+  function show({ document, fileName }: { document: LoadedPdfDocument; fileName: string }): void {
+    const problem = element("p", { class: "reader-problem", role: "alert", hidden: true });
+    function showProblem(message: string | null): void {
+      problem.textContent = message;
+      problem.hidden = message === null;
+    }
+    const pages = element("div", { class: "reader-pages" });
+    let view: PageView;
+    const { toolbar, show: showState } = makeToolbar({
+      ownerDocument: container.ownerDocument,
+      pageCount: document.pageCount,
+      getView: () => view,
+      onDownload: () => { void download(); },
+    });
+    async function download(): Promise<void> {
+      showProblem(null);
+      try {
+        const bytes = await document.saveBytes();
+        startDownload({ document: container.ownerDocument, kind: "pdf", bytes, baseName: words.reader.copyName(fileName.replace(/\.pdf$/i, "")) });
+      } catch (error) {
+        console.error("pdf.download_failed", error instanceof Error ? error.name : typeof error);
+        showProblem(words.reader.downloadFailed);
+      }
+    }
+    container.replaceChildren(toolbar, problem, pages);
+    view = showPages({ container: pages, document, onChange: showState });
+    closeCurrent = () => {
+      view.destroy();
+      document.destroy().catch(() => { console.error("pdf.close_failed"); });
+    };
+  }
+
+  return {
+    async open(file) {
+      close();
+      const opening = new AbortController();
+      const { signal } = opening;
+      closeCurrent = () => opening.abort();
+      container.replaceChildren(element("p", { class: "reader-status", role: "status" }, words.reader.opening));
+      let document: LoadedPdfDocument | null = null;
+      try {
+        if (file.size > DEFAULT_MAX_PDF_BYTES) throw new PdfTooLargeError();
+        document = await openPdfDocument({ bytes: new Uint8Array(await file.arrayBuffer()), signal });
+        if (signal.aborted) {
+          await document.destroy();
+          return { status: "replaced" };
+        }
+        show({ document, fileName: file.name });
+        return { status: "open" };
+      } catch (error) {
+        document?.destroy().catch(() => { console.error("pdf.close_failed"); });
+        if (signal.aborted) return { status: "replaced" };
+        close();
+        return { status: "failed", message: messageFor(error) };
+      }
+    },
+    close,
+  };
+}

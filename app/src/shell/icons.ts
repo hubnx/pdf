@@ -1,0 +1,28 @@
+// Drawings from Lucide 1.94.0 (lucide.dev), which took these from Feather. Lucide: ISC, © 2026 Lucide Icons and
+// Contributors. Feather: MIT, © 2013-present Cole Bemis. Both notices are on the licences page.
+const drawings = {
+  back: ["m12 19-7-7 7-7", "M19 12H5"],
+  download: ["M12 15V3", "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "m7 10 5 5 5-5"],
+  minus: ["M5 12h14"],
+  next: ["m9 18 6-6-6-6"],
+  plus: ["M5 12h14", "M12 5v14"],
+  previous: ["m15 18-6-6 6-6"],
+} as const;
+
+export type IconName = keyof typeof drawings;
+
+/** One icon in the text's own colour. Its button carries the words, so screen readers skip the drawing. */
+export function makeIcon({ ownerDocument, name, size = 20 }: { ownerDocument: Document; name: IconName; size?: number }): SVGSVGElement {
+  const svg = ownerDocument.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const attributes = {
+    viewBox: "0 0 24 24", width: size, height: size, fill: "none", stroke: "currentColor",
+    "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": true,
+  };
+  for (const [key, value] of Object.entries(attributes)) svg.setAttribute(key, String(value));
+  for (const d of drawings[name]) {
+    const path = ownerDocument.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  return svg;
+}

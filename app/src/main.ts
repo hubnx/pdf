@@ -2,8 +2,9 @@
 import "./theme/tokens.css";
 import "./shell/app-shell.css";
 import { createThemeController, type ThemeStorage } from "./theme/theme-controller.ts";
+import { createReader } from "./reader/reader.ts";
 import { mountAppShell, type AppShell } from "./shell/app-shell.ts";
-import { createRecentFilesStore, type RecentFileEntry, type RecentFilesLock, type RecentFilesStorage } from "./shell/recent-files.ts";
+import { createRecentFilesStore, type RecentFilesLock, type RecentFilesStorage } from "./shell/recent-files.ts";
 import { words } from "./words.ts";
 
 class AppMountError extends Error {
@@ -64,22 +65,29 @@ export function bootApp(options?: { container?: HTMLElement; browserWindow?: App
     },
   });
 
-  const openAndRecord = (entry: RecentFileEntry) => {
-    void recentFiles.record({ ...entry, openedAtIso: now().toISOString() });
-    shell?.showDocument({ fileName: entry.name });
+  const openFile = async (file: File) => {
+    mounted.showDocument({ fileName: file.name });
+    const result = await reader.open(file);
+    if (result.status === "failed") mounted.showStart({ message: result.message });
+    if (result.status !== "open") return;
+    await recentFiles.record({ id: `${file.name}:${file.size}:${file.lastModified}`, name: file.name, openedAtIso: now().toISOString(), sizeBytes: file.size });
   };
-  shell = mountAppShell({
+  const mounted = mountAppShell({
     container,
     recentFiles,
     initialThemePreference: themeController.getPreference(),
     onThemeChange: (preference) => themeController.setPreference(preference),
-    onOpenFile: (file) => openAndRecord({ id: `${file.name}:${file.size}:${file.lastModified}`, name: file.name, openedAtIso: "", sizeBytes: file.size }),
-    onOpenRecent: openAndRecord,
+    onOpenFile: (file) => { void openFile(file); },
+    // A browser gives no way back to a file by its name, so the person picks it again.
+    onOpenRecent: (entry) => { mounted.showStart({ message: words.start.chooseAgain(entry.name) }); mounted.chooseFile(); },
+    onCloseDocument: () => reader.close(),
   });
+  const reader = createReader({ container: mounted.getViewportElement() });
+  shell = mounted;
   if (storageNotice) shell.setRecentNotice(storageNotice);
 
   const destroyShell = shell.destroy;
-  return { ...shell, destroy() { colorSchemeQuery.removeEventListener("change", onColorSchemeChange); destroyShell(); } };
+  return { ...shell, destroy() { reader.close(); colorSchemeQuery.removeEventListener("change", onColorSchemeChange); destroyShell(); } };
 }
 
 if (!import.meta.env?.VITEST) bootApp();

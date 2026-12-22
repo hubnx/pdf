@@ -1,0 +1,31 @@
+/* pdf.js's viewer measures its boxes the browser's default way, so the shell's border-box rule stops at its pages.
+   `:where` keeps this weaker than every rule of pdf.js's own. */
+:where(.pdfViewer, .pdfViewer *), :where(.pdfViewer *)::before, :where(.pdfViewer *)::after { box-sizing: content-box; }
+
+/* On a document the window stands still and the pages scroll inside it. */
+.shell:has(> .shell-document:not([hidden])) { height: 100dvh; }
+.shell-document { grid-template-rows: minmax(0, 1fr) auto; }
+.shell-document .side-panel { max-height: 40dvh; overflow: auto; }
+
+.document-viewport:has(> .reader-pages) { display: flex; flex-direction: column; min-height: 0; padding: 0; overflow: hidden; }
+.reader-pages { position: relative; flex: 1; min-height: 0; }
+.page-scroller { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; }
+.page-scroller:focus-visible { outline-offset: calc(-1 * var(--hubnx-focus-ring-width)); }
+
+.reader-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--hubnx-spacing-xs) var(--hubnx-spacing-md); padding: var(--hubnx-spacing-xs) var(--hubnx-spacing-sm); background: var(--hubnx-surface); border-bottom: 1px solid var(--hubnx-border); }
+.tool-group { display: flex; align-items: center; gap: var(--hubnx-spacing-xs); }
+.tool-button, .page-field, .zoom-select { font: inherit; min-height: 2.75rem; border: 1px solid var(--hubnx-border-strong); border-radius: var(--hubnx-radius-md); background: var(--hubnx-surface-raised); color: var(--hubnx-text-primary); }
+.tool-button { display: grid; place-items: center; min-width: 2.75rem; padding: 0; cursor: pointer; }
+.tool-button:disabled { opacity: 0.45; cursor: default; }
+.page-field { width: 4.5rem; padding: 0 var(--hubnx-spacing-xs); text-align: center; font-variant-numeric: tabular-nums; }
+.zoom-select { padding: 0 var(--hubnx-spacing-xs); cursor: pointer; }
+.reader-download { display: inline-flex; align-items: center; gap: var(--hubnx-spacing-sm); }
+.page-count { color: var(--hubnx-text-secondary); font-size: var(--hubnx-font-size-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.reader-status { margin: 0; padding: var(--hubnx-spacing-xl); text-align: center; color: var(--hubnx-text-secondary); }
+.reader-problem { margin: 0; padding: var(--hubnx-spacing-xs) var(--hubnx-spacing-md); background: var(--hubnx-report-invalid-background); color: var(--hubnx-report-invalid-text); font-weight: var(--hubnx-font-weight-medium); }
+
+@media (min-width: 640px) {
+  .shell-document { grid-template-rows: minmax(0, 1fr); }
+  .shell-document .side-panel { max-height: none; }
+}

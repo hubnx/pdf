@@ -10,6 +10,8 @@ import { hasPdfHeader } from "./pdf-header.ts";
 export { hasPdfHeader };
 
 export const DEFAULT_MAX_PDF_BYTES = 250 * 1024 * 1024;
+// pdf.js's viewer makes an element for every page a PDF claims to have, so a false count in the millions freezes the window.
+export const MAX_PDF_PAGES = 50_000;
 
 export interface PdfOutlineNode {
   title: string;
@@ -36,9 +38,18 @@ function outline(nodes: Awaited<ReturnType<PDFDocumentProxy["getOutline"]>>): Pd
     ({ title, destination: dest, url: url ?? null, items: outline(items) }));
 }
 
+const pdfjsDocuments = new WeakMap<LoadedPdfDocument, PDFDocumentProxy>();
+
+/** pdf.js's own document, for viewer/page-view.ts alone: pdf.js's viewer draws nothing else. */
+export function pdfjsDocumentOf(document: LoadedPdfDocument): PDFDocumentProxy {
+  const pdf = pdfjsDocuments.get(document);
+  if (!pdf) throw new TypeError("Only a document opened by openPdfDocument can be shown.");
+  return pdf;
+}
+
 function wrapDocument(pdf: PDFDocumentProxy): LoadedPdfDocument {
   const pageCount = pdf.numPages;
-  return {
+  const document: LoadedPdfDocument = {
     pageCount,
     getPageLabels: () => pdf.getPageLabels(),
     async getOutline() {
@@ -54,6 +65,8 @@ function wrapDocument(pdf: PDFDocumentProxy): LoadedPdfDocument {
     saveBytes: () => pdf.saveDocument(),
     destroy: () => pdf.loadingTask.destroy(),
   };
+  pdfjsDocuments.set(document, pdf);
+  return document;
 }
 
 /** Where pdf.js fetches its own files in a browser: Vite's own server has the package, a build ships them (pdfjs-files.ts). */
@@ -64,11 +77,13 @@ function pdfjsFileAddresses() {
 }
 
 export async function openPdfDocument({
-  bytes, password, maxBytes = DEFAULT_MAX_PDF_BYTES,
+  bytes, password, maxBytes = DEFAULT_MAX_PDF_BYTES, signal,
 }: {
   bytes: Uint8Array;
   password?: string;
   maxBytes?: number;
+  /** Aborted when nobody waits for the PDF any more, which stops the work on it. */
+  signal?: AbortSignal;
   /** Ignored. Node tests already run without workers, and disabling them in a browser affects later opens. */
   disableWorker?: boolean;
 }): Promise<LoadedPdfDocument> {
@@ -77,6 +92,7 @@ export async function openPdfDocument({
 
   let task: ReturnType<typeof getDocument> | undefined;
   try {
+    signal?.throwIfAborted();
     const inBrowser = typeof window !== "undefined";
     if (inBrowser) {
       GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/legacy/build/pdf.worker.mjs", import.meta.url).href;
@@ -88,13 +104,20 @@ export async function openPdfDocument({
       ...(inBrowser && pdfjsFileAddresses()),
     };
     task = getDocument(options);
-    return wrapDocument(await task.promise);
+    const stopped = new Promise<never>((_resolve, reject) => { signal?.addEventListener("abort", reject, { once: true }); });
+    const opened = task.promise.then(async (pdf) => {
+      if (pdf.numPages > MAX_PDF_PAGES) throw new PdfTooLargeError();
+      // A damaged PDF can open and still have no page to show.
+      await pdf.getPage(1);
+      return pdf;
+    });
+    return wrapDocument(await Promise.race([opened, stopped]));
   } catch (error) {
     await task?.destroy().catch(() => { throw new PdfLoadFailedError(); });
     if (error instanceof PasswordException) {
       if (error.code === PasswordResponses.NEED_PASSWORD) throw new PdfPasswordRequiredError();
       if (error.code === PasswordResponses.INCORRECT_PASSWORD) throw new PdfIncorrectPasswordError();
     }
-    throw new PdfLoadFailedError();
+    throw error instanceof PdfTooLargeError ? error : new PdfLoadFailedError();
   }
 }

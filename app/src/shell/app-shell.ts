@@ -2,6 +2,7 @@
 import { hasPdfHeader, PDF_HEADER_SCAN_BYTES } from "../document/pdf-header.ts";
 import type { ThemePreference } from "../theme/tokens.ts";
 import { words } from "../words.ts";
+import { elementMaker } from "./element.ts";
 import type { RecentFileEntry, RecentFilesStore } from "./recent-files.ts";
 
 export type SidePanelTab = "fill-and-sign" | "signatures" | "ask-others";
@@ -12,11 +13,14 @@ export interface AppShellOptions {
   recentFiles: RecentFilesStore;
   onOpenFile: (file: File) => void;
   onOpenRecent?: (entry: RecentFileEntry) => void;
+  onCloseDocument?: () => void;
   onThemeChange?: (preference: ThemePreference) => void;
   initialThemePreference?: ThemePreference;
 }
 export interface AppShell {
-  showStart(): void;
+  /** The message, if any, shows where the person chooses a file. */
+  showStart(options?: { message?: string }): void;
+  chooseFile(): void;
   showDocument(options: { fileName: string }): void;
   setRecentNotice(message: string | null): void;
   selectTab(tab: SidePanelTab): void;
@@ -29,37 +33,18 @@ export interface AppShell {
 const tabs: readonly [SidePanelTab, string][] = [["fill-and-sign", words.tabs.fillAndSign], ["signatures", words.tabs.signatures], ["ask-others", words.tabs.askOthers]];
 const themeOptions: readonly [ThemePreference, string][] = [["system", words.theme.system], ["light", words.theme.light], ["dark", words.theme.dark]];
 
+/** Reads only the first bytes, since a file's name and type can be wrong. */
 async function isPdfFile(file: File): Promise<boolean> {
-  const mimeType = file.type.toLowerCase();
-  const allowedType = mimeType === "application/pdf" || (mimeType === "" && file.name.toLowerCase().endsWith(".pdf"));
-  if (!allowedType) return false;
-  try {
-    const header = new Uint8Array(await file.slice(0, PDF_HEADER_SCAN_BYTES).arrayBuffer());
-    return hasPdfHeader(header);
-  } catch {
-    return false;
-  }
+  return hasPdfHeader(new Uint8Array(await file.slice(0, PDF_HEADER_SCAN_BYTES).arrayBuffer()));
 }
 
 export function mountAppShell(options: AppShellOptions): AppShell {
-  const { container, recentFiles, onOpenFile, onOpenRecent, onThemeChange } = options;
+  const { container, recentFiles, onOpenFile, onOpenRecent, onCloseDocument, onThemeChange } = options;
   const ownerDocument = container.ownerDocument;
   const listeners = new AbortController();
   const { signal } = listeners;
 
-  function element<K extends keyof HTMLElementTagNameMap>(
-    tag: K,
-    attributes: Record<string, string | boolean> = {},
-    ...children: (Node | string)[]
-  ): HTMLElementTagNameMap[K] {
-    const node = ownerDocument.createElement(tag);
-    for (const [name, value] of Object.entries(attributes)) {
-      if (value === true) node.setAttribute(name, "");
-      else if (value !== false) node.setAttribute(name, value);
-    }
-    node.append(...children);
-    return node;
-  }
+  const element = elementMaker(ownerDocument);
   const button = (className: string, label: string, attributes?: Record<string, string | boolean>) =>
     element("button", { type: "button", class: className, ...attributes }, label);
 
@@ -150,16 +135,18 @@ export function mountAppShell(options: AppShellOptions): AppShell {
   async function handleFile(file: File | undefined): Promise<void> {
     if (!file) return;
     const sequence = ++fileCheckSequence;
-    const valid = await isPdfFile(file);
+    // A file that can't be read goes on to be opened, which says so.
+    const valid = await isPdfFile(file).catch(() => true);
     if (signal.aborted || sequence !== fileCheckSequence) return;
     if (!valid) { dropError.textContent = words.start.notPdfError; dropError.hidden = false; return; }
     dropError.hidden = true;
     onOpenFile(file);
   }
 
-  backButton.addEventListener("click", () => setScreen("start"), { signal });
+  backButton.addEventListener("click", () => { onCloseDocument?.(); setScreen("start"); }, { signal });
   themeSelect.addEventListener("change", () => onThemeChange?.(themeSelect.value as ThemePreference), { signal });
-  openButton.addEventListener("click", () => fileInput.click(), { signal });
+  const chooseFile = () => fileInput.click();
+  openButton.addEventListener("click", chooseFile, { signal });
   fileInput.addEventListener("change", () => { void handleFile(fileInput.files?.[0]); fileInput.value = ""; }, { signal });
 
   recentList.addEventListener("click", (event) => {
@@ -196,7 +183,12 @@ export function mountAppShell(options: AppShellOptions): AppShell {
   setScreen("start");
 
   return {
-    showStart: () => setScreen("start"),
+    showStart({ message } = {}) {
+      setScreen("start");
+      dropError.textContent = message ?? "";
+      dropError.hidden = !message;
+    },
+    chooseFile,
     showDocument: ({ fileName }) => setScreen("document", fileName),
     setRecentNotice,
     selectTab,
