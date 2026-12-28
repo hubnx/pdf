@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import "./theme/tokens.css";
 import "./shell/app-shell.css";
-import { createThemeController, type ThemeStorage } from "./theme/theme-controller.ts";
+import { createThemeController } from "./theme/theme-controller.ts";
 import { createReader } from "./reader/reader.ts";
 import { mountAppShell, type AppShell } from "./shell/app-shell.ts";
 import { createRecentFilesStore, type RecentFilesLock, type RecentFilesStorage } from "./shell/recent-files.ts";
@@ -27,13 +27,6 @@ function readBrowserStorage(target: AppWindow): RecentFilesStorage {
   }
 }
 
-function createSafeThemeStorage(storage: RecentFilesStorage): ThemeStorage {
-  return {
-    getItem: (key) => { try { return storage.getItem(key); } catch { return null; } },
-    setItem: (key, value) => { try { storage.setItem(key, value); } catch { /* Keep theme in memory for this session. */ } },
-  };
-}
-
 export function bootApp(options?: { container?: HTMLElement; browserWindow?: AppWindow; now?: () => Date }): AppShell {
   const browserWindow = options?.browserWindow ?? window;
   const ownerDocument = options?.container?.ownerDocument ?? browserWindow.document;
@@ -46,9 +39,10 @@ export function bootApp(options?: { container?: HTMLElement; browserWindow?: App
   const rawStorage = readBrowserStorage(browserWindow);
   const colorSchemeQuery = browserWindow.matchMedia("(prefers-color-scheme: dark)");
   const themeController = createThemeController({
-    storage: createSafeThemeStorage(rawStorage),
+    storage: rawStorage,
     systemPrefersDark: () => colorSchemeQuery.matches,
     applyTheme: (theme) => { ownerDocument.documentElement.dataset.theme = theme; },
+    onPreferenceChange: preference => mounted.setThemePreference(preference),
   });
   const onColorSchemeChange = () => themeController.syncWithSystem();
   colorSchemeQuery.addEventListener("change", onColorSchemeChange);
@@ -94,7 +88,12 @@ export function bootApp(options?: { container?: HTMLElement; browserWindow?: App
   if (storageNotice) shell.setRecentNotice(storageNotice);
 
   const destroyShell = shell.destroy;
-  return { ...shell, destroy() { reader.close(); colorSchemeQuery.removeEventListener("change", onColorSchemeChange); destroyShell(); } };
+  return { ...shell, destroy() {
+    reader.close();
+    colorSchemeQuery.removeEventListener("change", onColorSchemeChange);
+    themeController.destroy();
+    destroyShell();
+  } };
 }
 
 if (!import.meta.env?.VITEST) bootApp();

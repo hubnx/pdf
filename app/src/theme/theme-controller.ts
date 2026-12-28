@@ -1,11 +1,29 @@
-import type { ThemeName, ThemePreference } from "./tokens.ts";
+import { colourTokens, type ThemeName, type ThemePreference } from "./tokens.ts";
 
 export interface ThemeStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
 }
 
-const preferenceKey = "hubnx-pdf-theme";
+export const THEME_STORAGE_KEY = "hubnx-pdf-theme";
+export const defaultThemePreference = "system";
+
+export function isThemePreference(value: unknown): value is ThemePreference {
+  return value === "system" || (typeof value === "string" && Object.hasOwn(colourTokens, value));
+}
+
+export function loadThemePreference(storage: ThemeStorage): ThemePreference {
+  const stored = storage.getItem(THEME_STORAGE_KEY);
+  return isThemePreference(stored) ? stored : defaultThemePreference;
+}
+
+// The window that wrote localStorage receives no storage event.
+type ThemeListener = (preference: ThemePreference) => void;
+const themeListeners = new WeakMap<ThemeStorage, Set<ThemeListener>>();
+
+export function syncStoredTheme(storage: ThemeStorage, theme: ThemePreference): void {
+  for (const listener of themeListeners.get(storage) ?? []) listener(theme);
+}
 
 export function resolveTheme(options: {
   preference: ThemePreference;
@@ -19,10 +37,11 @@ export function createThemeController(options: {
   storage: ThemeStorage;
   systemPrefersDark: () => boolean;
   applyTheme: (theme: ThemeName) => void;
+  onPreferenceChange?: ThemeListener;
 }) {
   const { storage, systemPrefersDark, applyTheme } = options;
-  const stored = storage.getItem(preferenceKey);
-  let preference: ThemePreference = stored === "light" || stored === "dark" ? stored : "system";
+  let preference: ThemePreference;
+  try { preference = loadThemePreference(storage); } catch { preference = defaultThemePreference; }
 
   function currentTheme(): ThemeName {
     return resolveTheme({ preference, systemPrefersDark: systemPrefersDark() });
@@ -40,14 +59,24 @@ export function createThemeController(options: {
     return resolved;
   }
 
+  function applyPreference(next: ThemePreference) {
+    preference = next;
+    syncWithSystem();
+    options.onPreferenceChange?.(next);
+  }
+
+  const listeners = themeListeners.get(storage) ?? new Set<ThemeListener>();
+  themeListeners.set(storage, listeners);
+  listeners.add(applyPreference);
   return {
     getPreference: () => preference,
     getResolvedTheme: () => resolved,
     setPreference(next: ThemePreference): ThemeName {
-      storage.setItem(preferenceKey, next);
-      preference = next;
-      return syncWithSystem();
+      try { storage.setItem(THEME_STORAGE_KEY, next); } catch { /* Keep the choice for this session. */ }
+      syncStoredTheme(storage, next);
+      return resolved;
     },
     syncWithSystem,
+    destroy() { listeners.delete(applyPreference); },
   };
 }

@@ -23,6 +23,7 @@ export interface AppShell {
   chooseFile(): void;
   showDocument(options: { fileName: string }): void;
   setRecentNotice(message: string | null): void;
+  setThemePreference(preference: ThemePreference): void;
   selectTab(tab: SidePanelTab): void;
   getActiveTab(): SidePanelTab;
   getViewportElement(): HTMLElement;
@@ -194,6 +195,7 @@ export function mountAppShell(options: AppShellOptions): AppShell {
     chooseFile,
     showDocument: ({ fileName }) => setScreen("document", fileName),
     setRecentNotice,
+    setThemePreference(preference) { themeSelect.value = preference; },
     selectTab,
     getActiveTab: () => activeTab,
     getViewportElement: () => viewport,

@@ -1,11 +1,12 @@
-import type { SignatureCheckEntry } from "../report/types.ts";
+import type { SignatureCheckEntry, VerificationTimeMode } from "../report/types.ts";
 import { signatureInkHex, type SignatureInkColour } from "../signature/ink-colours.ts";
-import type { ThemeStorage } from "../theme/theme-controller.ts";
-import { colourTokens, type ThemePreference } from "../theme/tokens.ts";
+import {
+  defaultThemePreference, isThemePreference, loadThemePreference, syncStoredTheme, THEME_STORAGE_KEY, type ThemeStorage,
+} from "../theme/theme-controller.ts";
+import type { ThemePreference } from "../theme/tokens.ts";
 
-export type SettingsStorage = ThemeStorage;
+export type SettingsStorage = ThemeStorage & Pick<Storage, "removeItem">;
 export type PadesLevel = NonNullable<SignatureCheckEntry["padesLevel"]>;
-export type VerificationTimeMode = "current-time" | "signing-time";
 
 export interface AppSettings {
   theme: ThemePreference;
@@ -22,12 +23,12 @@ export const SETTINGS_STORAGE_KEY = "hubnx-pdf-settings";
 export const SETTINGS_SCHEMA_VERSION = 1;
 
 export const defaultSettings: Readonly<AppSettings> = Object.freeze({
-  theme: "system",
+  theme: defaultThemePreference,
   defaultSignatureInk: "black",
   defaultPadesLevel: "B-LT",
   customTimestampServerUrl: null,
   refuseSigningWithoutRevocationCheck: false,
-  verificationTimeMode: "current-time",
+  verificationTimeMode: "now",
   refreshTrustListsAutomatically: false,
   isDefaultPdfApp: false,
 });
@@ -48,7 +49,7 @@ const padesLevels: readonly PadesLevel[] = ["B-B", "B-T", "B-LT", "B-LTA"];
 function isValid(field: keyof AppSettings, value: unknown): boolean {
   switch (field) {
     case "theme":
-      return value === "system" || (typeof value === "string" && Object.hasOwn(colourTokens, value));
+      return isThemePreference(value);
     case "defaultSignatureInk":
       return typeof value === "string" && Object.hasOwn(signatureInkHex, value);
     case "defaultPadesLevel":
@@ -60,7 +61,7 @@ function isValid(field: keyof AppSettings, value: unknown): boolean {
       return url?.protocol === "https:" && !url.password;
     }
     case "verificationTimeMode":
-      return value === "current-time" || value === "signing-time";
+      return value === "now" || value === "signing-time";
     case "refuseSigningWithoutRevocationCheck":
     case "refreshTrustListsAutomatically":
     case "isDefaultPdfApp":
@@ -95,20 +96,26 @@ export function mergeSettings({ current, patch }: {
   return Object.freeze({ ...current, ...validateSettingsPatch(patch) });
 }
 
-export function loadSettings({ storage }: { storage: SettingsStorage }): Readonly<AppSettings> {
+function readStoredSettings(storage: SettingsStorage): Partial<AppSettings> | null {
   const raw = storage.getItem(SETTINGS_STORAGE_KEY);
-  if (raw === null) return defaultSettings;
+  if (raw === null) return null;
 
   let stored: { settings?: Partial<AppSettings> } | null;
   try {
     stored = JSON.parse(raw);
   } catch {
-    return defaultSettings;
+    return null;
   }
   const settings = stored?.settings;
-  if (!settings || typeof settings !== "object") return defaultSettings;
+  if (!settings || typeof settings !== "object") return null;
+  return validateFields({ settings, onInvalid: "skip" });
+}
 
-  return Object.freeze({ ...defaultSettings, ...validateFields({ settings, onInvalid: "skip" }) });
+export function loadSettings({ storage }: { storage: SettingsStorage }): Readonly<AppSettings> {
+  const settings = readStoredSettings(storage);
+  const theme = loadThemePreference(storage);
+  if (!settings && theme === defaultSettings.theme) return defaultSettings;
+  return Object.freeze({ ...defaultSettings, ...settings, theme });
 }
 
 export function saveSettings({ storage, settings }: {
@@ -119,10 +126,19 @@ export function saveSettings({ storage, settings }: {
     if (!Object.hasOwn(settings, field)) throw new InvalidSettingError(field);
   }
   const validated = mergeSettings({ current: defaultSettings, patch: settings });
-  storage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({
-    version: SETTINGS_SCHEMA_VERSION,
-    settings: validated,
-  }));
+  const { theme, ...otherSettings } = validated;
+  const raw = JSON.stringify({ version: SETTINGS_SCHEMA_VERSION, settings: otherSettings });
+  // Commit signing safeguards last so they survive even if restoring the theme fails.
+  const previousTheme = storage.getItem(THEME_STORAGE_KEY);
+  storage.setItem(THEME_STORAGE_KEY, theme);
+  try {
+    storage.setItem(SETTINGS_STORAGE_KEY, raw);
+  } catch (error) {
+    if (previousTheme === null) storage.removeItem(THEME_STORAGE_KEY);
+    else storage.setItem(THEME_STORAGE_KEY, previousTheme);
+    throw error;
+  }
+  syncStoredTheme(storage, theme);
   return validated;
 }
 

@@ -5,6 +5,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import viteConfig from "../../vite.config.ts";
 import { bootApp } from "../main.ts";
 import * as reader from "../reader/reader.ts";
+import { defaultSettings, resetSettings, saveSettings } from "../settings/settings.ts";
 import { words } from "../words.ts";
 import { mountAppShell, type AppShell, type SidePanelTab } from "./app-shell.ts";
 import { createRecentFilesStore, recentFilesStorageKey, type RecentFileEntry } from "./recent-files.ts";
@@ -228,6 +229,25 @@ test("Rule: non-PDF drops are refused with a plain message while valid PDFs, cal
   themeSelect.dispatchEvent(new Event("change"));
   expect(startReading).not.toHaveBeenCalled();
   expect(onThemeChange).not.toHaveBeenCalled();
+});
+
+test("saving and resetting settings immediately updates the mounted theme", () => {
+  const storage = fakeStorage();
+  const container = document.createElement("div");
+  document.body.append(container);
+  activeShell = bootApp({
+    container,
+    browserWindow: { document, matchMedia: window.matchMedia.bind(window), localStorage: storage },
+  });
+  const initial = document.documentElement.dataset.theme;
+  const select = container.querySelector<HTMLSelectElement>(".theme-select")!;
+  const theme = initial === "light" ? "dark" : "light";
+  saveSettings({ storage, settings: { ...defaultSettings, theme } });
+  expect(document.documentElement.dataset.theme).toBe(theme);
+  expect(select.value).toBe(theme);
+  resetSettings({ storage });
+  expect(document.documentElement.dataset.theme).toBe(initial);
+  expect(select.value).toBe("system");
 });
 
 test("Rule: blocked or corrupt localStorage never stops mounting and shows the same plain notice", () => {

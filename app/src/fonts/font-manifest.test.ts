@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { extname, join, relative } from "node:path";
 import { expect, test } from "vitest";
 import { handwritingFonts, type SignatureScript } from "../signature/type.ts";
 import {
@@ -84,21 +87,33 @@ test("blank attribution or non-https source URL fails loudly", () => {
   }
 });
 
-test("bundled font guard accepts manifest files and rejects unlisted font files", () => {
-  const manifestFiles = typedFontManifest.map(entry => entry.fileName);
-  expect(checkBundledFontFiles({ manifest: typedFontManifest, bundledFileNames: manifestFiles })).toEqual({
-    valid: true,
-    violations: [],
-  });
+function checkFontFolder(folder: string) {
+  // Check every asset, including font formats the manifest doesn't allow.
+  const sourceAndText = new Set([".ts", ".md", ".txt"]);
+  const bundledFileNames = readdirSync(folder, { withFileTypes: true, recursive: true })
+    .filter(file => !file.isDirectory() && file.name !== ".DS_Store" && file.name !== "LICENSE")
+    .filter(file => !sourceAndText.has(extname(file.name).toLowerCase()))
+    .map(file => relative(folder, join(file.parentPath, file.name)));
+  return checkBundledFontFiles({ manifest: typedFontManifest, bundledFileNames }).violations;
+}
 
-  const withExtra = checkBundledFontFiles({
-    manifest: typedFontManifest,
-    bundledFileNames: [...manifestFiles, "unlicensed-extra.woff2"],
-  });
-  expect(withExtra.valid).toBe(false);
-  expect(withExtra.violations).toEqual([
-    expect.objectContaining({ code: "unlisted-file", fileName: "unlicensed-extra.woff2" }),
-  ]);
+test("every font file in the fonts folder is listed in the licence manifest", () => {
+  expect(checkFontFolder(import.meta.dirname)).toEqual([]);
+});
+
+test("discovery reports unlisted fonts on disk even in formats the manifest forbids", ({ onTestFinished }) => {
+  const folder = mkdtempSync(join(tmpdir(), "pdf-fonts-"));
+  onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
+  mkdirSync(join(folder, "nested"));
+  const extras = ["extra.woff2", "extra.woff", "type1.pfb", join("nested", "collection.TTC")];
+  for (const name of [typedFontManifest[0]!.fileName, "LICENSE.txt", "LICENSE", ".DS_Store", ...extras]) {
+    writeFileSync(join(folder, name), "");
+  }
+  const violations = checkFontFolder(folder);
+  expect(violations).toHaveLength(extras.length);
+  for (const fileName of extras) {
+    expect(violations).toContainEqual(expect.objectContaining({ code: "unlisted-file", fileName }));
+  }
 });
 
 test("formatFontAttributions outputs each font's display name, licence and attribution for /about/", () => {
