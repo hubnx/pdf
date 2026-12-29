@@ -28,7 +28,7 @@ export const words = Object.freeze({
     opening: "Opening…",
     pages: "Pages",
     openFailed: "This PDF couldn't be opened.",
-    toolbar: "Page, zoom and download",
+    toolbar: "Page, zoom and save",
     previousPage: "Previous page",
     nextPage: "Next page",
     pageField: "Page number",
@@ -37,9 +37,13 @@ export const words = Object.freeze({
     zoomOut: "Zoom out",
     zoomIn: "Zoom in",
     zooms: Object.freeze({ automatic: "Automatic zoom", "fit-width": "Fit width", "fit-page": "Fit page" }),
-    download: "Download PDF",
+    save: "Save PDF",
+    share: "Share",
+    shareReady: "Your PDF is ready",
+    shareFailed: "The PDF couldn't be shared. Save it instead.",
+    inDownloads: "Saved with your phone's downloads.",
     copyName: (name: string) => `${name} (filled)`,
-    downloadFailed: "The filled PDF couldn't be made. Your entries are still here; try again.",
+    saveFailed: "The filled PDF couldn't be made. Your entries are still here; try again.",
     damagedPage: (page: number) => `Page ${page} of this PDF is damaged. You can read the other pages, but a filled copy can't be made.`,
     cannotSaveField: "This PDF can't save an answer in this field.",
     cannotReset: "This form's own Reset button doesn't work here yet. To start over, open the PDF again.",
@@ -48,14 +52,14 @@ export const words = Object.freeze({
         field === null ? `something you added to page ${pageNumber}` : `the answer in “${field}” on page ${pageNumber}`);
       const others = [...new Set(missing.slice(5).map(({ pageNumber }) => pageNumber))];
       const more = others.length > 0 ? [`${missing.length - 5} more on ${others.length > 1 ? "pages" : "page"} ${others.join(", ")}`] : [];
-      return `This PDF can't keep everything you see here. The copy you just downloaded is missing: ${[...named, ...more].join(", ")}. Check it before you send it.`;
+      return `This PDF can't keep everything you see here. The copy you just made is missing: ${[...named, ...more].join(", ")}. Check it before you send it.`;
     },
     oldAnswersInCopy: "Adobe Acrobat and Reader won't show your new answers in this copy. This form keeps a second set of answers for them, and we can't change it yet. Other programs do show yours. To send the form to someone who uses Adobe, open the copy in a browser, print it to a PDF and send that one.",
     secondSetLeftOut: "This form kept a second set of answers for Adobe Acrobat and Reader. Your copy leaves it out, so every program shows the answers you see here. The PDF you opened still has it.",
     close: Object.freeze({
-      title: "Download your changes first?",
+      title: "Save your changes first?",
       prompt: (fileName: string) => `What you added to ${fileName} isn't in a file yet. If you close it now, that's lost.`,
-      choices: Object.freeze({ "keep-working": "Keep working", close: "Close without downloading", download: "Download and close" }),
+      choices: Object.freeze({ "keep-working": "Keep working", close: "Close without saving", save: "Save and close" }),
     }),
     password: Object.freeze({
       title: "This PDF needs a password",

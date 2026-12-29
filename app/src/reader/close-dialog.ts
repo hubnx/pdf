@@ -2,7 +2,7 @@ import { openDialog } from "../shell/dialog.ts";
 import { elementMaker } from "../shell/element.ts";
 import { words } from "../words.ts";
 
-export type CloseAnswer = "keep-working" | "close" | "download";
+export type CloseAnswer = "keep-working" | "close" | "save";
 
 /** Asks what becomes of changes that aren't in a file yet. Escape keeps working. */
 export function askBeforeClosing({ ownerDocument, fileName }: { ownerDocument: Document; fileName: string }): Promise<CloseAnswer> {
@@ -18,7 +18,7 @@ export function askBeforeClosing({ ownerDocument, fileName }: { ownerDocument: D
     const dialog = openDialog({
       ownerDocument, title: text.title, onClose: () => resolve(answer),
       body: [element("p", {}, text.prompt(fileName)), element("div", { class: "dialog-actions" },
-        choice("keep-working", "button-secondary"), choice("close", "button-secondary"), choice("download", "button-primary"))],
+        choice("keep-working", "button-secondary"), choice("close", "button-secondary"), choice("save", "button-primary"))],
     });
   });
 }

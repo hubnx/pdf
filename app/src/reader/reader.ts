@@ -2,7 +2,9 @@ import "./reader.css";
 import { PdfPasswordRequiredError, PdfTooLargeError } from "../document/pdf-errors.ts";
 import { DEFAULT_MAX_PDF_BYTES, openPdfDocument, type LoadedPdfDocument } from "../document/pdf-loader.ts";
 import { makeFillAndSign } from "../fill-sign/panel.ts";
-import { startDownload } from "../local-download/download.ts";
+import { makeFile } from "../local-download/download.ts";
+import type { SaveFile, ShareFile, ShareResult } from "../local-download/hand-over.ts";
+import { openDialog } from "../shell/dialog.ts";
 import { elementMaker } from "../shell/element.ts";
 import type { Signatures } from "../signature/saved.ts";
 import { showPages, type PageView } from "../viewer/page-view.ts";
@@ -26,12 +28,47 @@ function messageFor(error: unknown): string {
   return typeof known === "string" ? known : words.reader.openFailed;
 }
 
-/** Opens one PDF at a time into the container. Its bytes and pages never leave this window. */
-export function createReader({ container, fillAndSign, signatures, now }: {
+type CopyAction = { save: SaveFile } | { share: ShareFile };
+
+async function shareCopy({ ownerDocument, file, share, signal }: {
+  ownerDocument: Document;
+  file: File;
+  share: ShareFile;
+  signal: AbortSignal;
+}) {
+  const result = await share(file);
+  if (result !== "needs-press" || signal.aborted) return result;
+
+  const element = elementMaker(ownerDocument);
+  const cancel = element("button", { type: "button", class: "button-secondary" }, words.cancel);
+  const send = element("button", { type: "button", class: "button-primary" }, words.reader.share);
+  return new Promise<ShareResult>((resolve, reject) => {
+    const dialog = openDialog({
+      ownerDocument, title: words.reader.shareReady,
+      body: [element("p", {}, file.name), element("div", { class: "dialog-actions" }, cancel, send)],
+      onClose() { signal.removeEventListener("abort", dialog.close); resolve("dismissed"); },
+    });
+    signal.addEventListener("abort", dialog.close, { once: true });
+    cancel.addEventListener("click", dialog.close);
+    // The dialog's close event comes too late to count as part of the press.
+    send.addEventListener("click", () => {
+      if (!dialog.isOpen()) return;
+      try { resolve(share(file)); } catch (error) { reject(error); }
+      dialog.close();
+    });
+  });
+}
+
+/** Opens one PDF at a time into the container. */
+export function createReader({ container, fillAndSign, signatures, now, save, share, onSaveNotice }: {
   container: HTMLElement;
   /** Where the tools that add to the pages go. */
   fillAndSign: HTMLElement;
   signatures: Signatures;
+  save: SaveFile;
+  share: ShareFile | null;
+  /** Save and close can take the notice off the screen before the person sees it. */
+  onSaveNotice?: (message: string) => void;
   now: () => Date;
 }): Reader {
   const { ownerDocument } = container;
@@ -62,6 +99,9 @@ export function createReader({ container, fillAndSign, signatures, now }: {
   }
 
   function show({ document, fileName }: { document: LoadedPdfDocument; fileName: string }): void {
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    const notice = element("div", { role: "status" });
     const problem = element("p", { class: "reader-problem", role: "alert", hidden: true });
     const note = element("p", { class: "reader-note", role: "status", hidden: true });
     function showProblem(message: string | null): void {
@@ -78,57 +118,91 @@ export function createReader({ container, fillAndSign, signatures, now }: {
       ownerDocument,
       pageCount: document.pageCount,
       getView: () => view,
-      onDownload: () => { void download(); },
+      onShare: share && (() => queueCopy({ share })),
+      onSave: () => queueCopy({ save }),
     });
     let edits = 0;
-    let downloadedEdits = 0;
+    let savedEdits = 0;
     function hasChanges(): boolean {
       view.marks.finishEditing();
-      return edits !== downloadedEdits;
+      return edits !== savedEdits;
     }
-    /** Answers whether all is well with the copy. Otherwise the page says what isn't. */
-    async function makeCopy(): Promise<boolean> {
-      showProblem(null);
-      note.hidden = true;
-      note.textContent = "";
+    type CopyProblem = "missing" | "old-answers" | "save" | "share";
+    const copyProblems = new Map<CopyProblem, string>();
+    function showCopyProblem(kind: CopyProblem, message: string): void {
+      copyProblems.set(kind, message);
+      showProblem([...copyProblems.values()].join(" "));
+    }
+    /** Closing must leave the PDF open for warnings from any copy in the queue. */
+    async function makeCopy(action: CopyAction): Promise<boolean> {
+      if (signal.aborted) return false;
       try {
         // pdf.js does it at Ctrl+S, but not with Caps Lock on, and a screen reader presses the button without leaving the box.
         view.marks.finishEditing();
         const saving = edits;
         const { bytes, missing, hasOldAnswers, leavesOutAnswers } = await document.saveCopy();
-        startDownload({ document: ownerDocument, kind: "pdf", bytes, baseName: words.reader.copyName(fileName.replace(/\.pdf$/i, "")) });
-        // What a copy misses, another would miss too: the person is told, and not asked to download it again.
-        downloadedEdits = saving;
-        const problems = [missing.length > 0 && words.reader.missingFromCopy(missing), hasOldAnswers && words.reader.oldAnswersInCopy].filter(Boolean);
-        showProblem(problems.join(" ") || null);
+        if (signal.aborted) return false;
+        const file = makeFile({ kind: "pdf", bytes, baseName: words.reader.copyName(fileName.replace(/\.pdf$/i, "")) });
+        const result = "share" in action
+          ? await shareCopy({ ownerDocument, file, share: action.share, signal })
+          : await action.save(file);
+        if (signal.aborted || result === "dismissed") return false;
+        if (result === "needs-press") {
+          showCopyProblem("share", words.reader.shareFailed);
+          return false;
+        }
+        if (result === "in-downloads") {
+          notice.replaceChildren(element("p", { class: "reader-status" }, words.reader.inDownloads));
+          onSaveNotice?.(words.reader.inDownloads);
+        }
+        // What a copy misses, another would miss too: the person is told, and not asked to save it again.
+        savedEdits = saving;
+        if (missing.length > 0) showCopyProblem("missing", words.reader.missingFromCopy(missing));
+        if (hasOldAnswers) showCopyProblem("old-answers", words.reader.oldAnswersInCopy);
         if (leavesOutAnswers) {
           note.textContent = words.reader.secondSetLeftOut;
           note.hidden = false;
         }
-        return problems.length === 0;
-      } catch (error) {
-        console.error("pdf.download_failed", error instanceof Error ? error.name : typeof error);
+        return copyProblems.size === 0;
+      } catch {
+        if (signal.aborted) return false;
+        if ("share" in action) {
+          console.error("pdf.share_failed");
+          showCopyProblem("share", words.reader.shareFailed);
+          return false;
+        }
+        console.error("pdf.save_failed");
         const damaged = await document.findDamagedPage();
-        showProblem(damaged === null ? words.reader.downloadFailed : words.reader.damagedPage(damaged));
+        if (!signal.aborted) showCopyProblem("save", damaged === null ? words.reader.saveFailed : words.reader.damagedPage(damaged));
         return false;
       }
     }
     let copying: Promise<boolean> | undefined;
     /** One copy after the other: pdf.js mixes up the parts of two that it makes at once. */
-    function download(): Promise<boolean> {
-      const made = copying ? copying.then(makeCopy) : makeCopy();
+    function queueCopy(action: CopyAction): void {
+      // A queued copy can start before the browser paints the previous copy's warning.
+      if (!copying) {
+        notice.replaceChildren();
+        note.hidden = true;
+        note.textContent = "";
+        copyProblems.clear();
+        showProblem(null);
+      }
+      const made = copying ? copying.then(() => makeCopy(action)) : makeCopy(action);
       copying = made;
       void made.finally(() => { if (copying === made) copying = undefined; });
-      return made;
     }
     async function askToClose(): Promise<boolean> {
-      // What is wrong with a copy that is still being made is said on this page.
-      while (copying) if (!await copying) return false;
-      // What the person changes while the copy is being made isn't in it, so they're asked again.
-      while (hasChanges()) {
+      // During Save and close the person can still change the pages or ask for another copy.
+      while (copying || hasChanges()) {
+        if (copying) {
+          if (!await copying || signal.aborted) return false;
+          continue;
+        }
         const answer = await askBeforeClosing({ ownerDocument, fileName });
-        if (answer === "close") return true;
-        if (answer === "keep-working" || !await download()) return false;
+        if (signal.aborted) return false;
+        if (answer !== "save") return answer === "close";
+        queueCopy({ save });
       }
       return true;
     }
@@ -136,7 +210,7 @@ export function createReader({ container, fillAndSign, signatures, now }: {
     let asked: Promise<boolean> | undefined;
     mayClose = () => (asked ??= askToClose().finally(() => { asked = undefined; }));
     const tools = makeFillAndSign({ ownerDocument, getMarks: () => view.marks, signatures, now });
-    container.replaceChildren(toolbar, problem, note, pages);
+    container.replaceChildren(toolbar, notice, problem, note, pages);
     view = showPages({
       container: pages, document, label: words.reader.pages, onChange: showState, onMarksChange: tools.show,
       onEdited() { edits += 1; },
@@ -144,13 +218,12 @@ export function createReader({ container, fillAndSign, signatures, now }: {
     });
     tools.show(view.marks.getState());
     fillAndSign.replaceChildren(tools.panel);
-    const listeners = new AbortController();
     // The browser asks in its own words when the tab closes or reloads.
     ownerDocument.defaultView!.addEventListener("beforeunload", (event) => {
       if (!copying && !hasChanges()) return;
       event.preventDefault();
       event.returnValue = true;
-    }, { signal: listeners.signal });
+    }, { signal });
     closeCurrent = () => {
       listeners.abort();
       view.destroy();

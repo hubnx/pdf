@@ -29,22 +29,23 @@ function clickDownload({ document, url, filename }: {
   }
 }
 
-/** Call directly from a user gesture with finished bytes. Only the browser knows whether the file was saved. */
-export function startDownload({ document, kind, bytes, baseName }: {
-  document: Document;
+export function makeFile({ kind, bytes, baseName }: {
   kind: keyof typeof formats;
   bytes: Uint8Array;
   baseName: string;
-}): { started: true } {
+}): File {
   if (bytes.byteLength === 0) throw new DownloadError();
+  const { type, extension } = formats[kind];
+  const stem = baseName.trim().replace(/[/\\\p{Cc}]/gu, "_") || "download";
+  return new File([new Uint8Array(bytes)], stem + extension, { type });
+}
 
+/** Call directly from a user gesture. Only the browser knows whether the file was saved. */
+export function startDownload({ document, file }: { document: Document; file: File }): { started: true } {
   let url: string | undefined;
   try {
-    const { type, extension } = formats[kind];
-    const stem = baseName.trim().replace(/[/\\\p{Cc}]/gu, "_") || "download";
-    const blob = new Blob([new Uint8Array(bytes)], { type });
-    url = URL.createObjectURL(blob);
-    clickDownload({ document, url, filename: stem + extension });
+    url = URL.createObjectURL(file);
+    clickDownload({ document, url, filename: file.name });
     const objectUrl = url;
     setTimeout(() => URL.revokeObjectURL(objectUrl), REVOKE_DELAY_MILLISECONDS);
     return { started: true };

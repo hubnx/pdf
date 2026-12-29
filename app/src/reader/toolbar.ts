@@ -7,11 +7,12 @@ import { words } from "../words.ts";
 const namedZooms = ["automatic", "fit-width", "fit-page"] as const;
 const percent = (zoom: number) => `${Math.round(zoom * 100)}%`;
 
-export function makeToolbar({ ownerDocument, pageCount, getView, onDownload }: {
+export function makeToolbar({ ownerDocument, pageCount, getView, onShare, onSave }: {
   ownerDocument: Document;
   pageCount: number;
   getView: () => PageView;
-  onDownload: () => void;
+  onShare: (() => void) | null;
+  onSave: () => void;
 }) {
   const element = elementMaker(ownerDocument);
   const iconButton = (icon: IconName, label: string, onClick: () => void) => {
@@ -44,14 +45,18 @@ export function makeToolbar({ ownerDocument, pageCount, getView, onDownload }: {
   const zoomOut = iconButton("minus", text.zoomOut, () => setZoom(stepZoom({ currentScale: getView().getState().zoom, direction: "out" })));
   const zoomIn = iconButton("plus", text.zoomIn, () => setZoom(stepZoom({ currentScale: getView().getState().zoom, direction: "in" })));
 
-  const download = element("button", { type: "button", class: "button-primary reader-download" }, makeIcon({ ownerDocument, name: "download" }), text.download);
-  download.addEventListener("click", onDownload);
-
   const toolbar = element("div", { class: "reader-toolbar", role: "group", "aria-label": text.toolbar },
     element("div", { class: "tool-group" }, previous, pageField, element("span", { class: "page-count" }, text.pageCount(pageCount)), next),
     element("div", { class: "tool-group" }, zoomOut, zoomSelect, zoomIn),
-    download,
   );
+  if (onShare) {
+    const share = element("button", { type: "button", class: "button-secondary reader-download" }, makeIcon({ ownerDocument, name: "share" }), text.share);
+    share.addEventListener("click", onShare);
+    toolbar.append(share);
+  }
+  const save = element("button", { type: "button", class: "button-primary reader-download" }, makeIcon({ ownerDocument, name: "download" }), text.save);
+  save.addEventListener("click", onSave);
+  toolbar.append(save);
 
   return {
     toolbar,

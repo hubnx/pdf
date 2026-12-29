@@ -2,6 +2,8 @@
 import "./theme/tokens.css";
 import "./shell/app-shell.css";
 import { createThemeController } from "./theme/theme-controller.ts";
+import { startDownload } from "./local-download/download.ts";
+import { browserShare, type SaveFile, type ShareFile } from "./local-download/hand-over.ts";
 import { createReader } from "./reader/reader.ts";
 import { mountAppShell, type AppShell } from "./shell/app-shell.ts";
 import { createRecentFilesStore, type RecentFilesLock, type RecentFilesStorage } from "./shell/recent-files.ts";
@@ -13,7 +15,7 @@ class AppMountError extends Error {
 }
 
 type AppWindow = Pick<Window, "document" | "matchMedia" | "localStorage"> & {
-  navigator?: { locks?: RecentFilesLock | null };
+  navigator?: { locks?: RecentFilesLock | null } & Partial<Pick<Navigator, "canShare" | "share">>;
 };
 
 function readBrowserLocks(target: AppWindow): RecentFilesLock | undefined {
@@ -27,7 +29,13 @@ function readBrowserStorage(target: AppWindow): RecentFilesStorage {
   }
 }
 
-export function bootApp(options?: { container?: HTMLElement; browserWindow?: AppWindow; now?: () => Date }): AppShell {
+export function bootApp(options?: {
+  container?: HTMLElement;
+  browserWindow?: AppWindow;
+  now?: () => Date;
+  share?: ShareFile | null;
+  save?: SaveFile;
+}): AppShell {
   const browserWindow = options?.browserWindow ?? window;
   const ownerDocument = options?.container?.ownerDocument ?? browserWindow.document;
   const now = options?.now ?? (() => new Date());
@@ -60,9 +68,11 @@ export function bootApp(options?: { container?: HTMLElement; browserWindow?: App
     },
   });
 
+  let saveNotice: string | null = null;
   const openFile = async (file: File) => {
     if (!await reader.mayClose()) return;
     mounted.showDocument({ fileName: file.name });
+    if (saveNotice) mounted.setRecentNotice(storageNotice);
     const result = await reader.open(file);
     if (result.status === "failed") mounted.showStart({ message: result.message });
     if (result.status === "cancelled") mounted.showStart();
@@ -71,9 +81,11 @@ export function bootApp(options?: { container?: HTMLElement; browserWindow?: App
     mounted.refreshRecentFiles();
   };
   const backToStart = async () => {
+    saveNotice = null;
     if (!await reader.mayClose()) return;
     reader.close();
     mounted.showStart();
+    if (saveNotice) mounted.setRecentNotice([saveNotice, storageNotice].filter(Boolean).join(" "));
   };
   const mounted = mountAppShell({
     container,
@@ -89,6 +101,12 @@ export function bootApp(options?: { container?: HTMLElement; browserWindow?: App
     container: mounted.getViewportElement(),
     fillAndSign: mounted.getPanelElement(),
     signatures: createSignatures({ storage: rawStorage, locks }),
+    onSaveNotice: (message) => { saveNotice = message; },
+    share: options?.share !== undefined ? options.share : browserShare(browserWindow.navigator ?? navigator),
+    save: options?.save ?? (async (file) => {
+      startDownload({ document: ownerDocument, file });
+      return "saved";
+    }),
     now,
   });
   shell = mounted;
