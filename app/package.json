@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:site": "vite build --config vite.site.config.ts",
+    "build:phone": "vite build --mode phone --outDir dist/phone && vite build --config vite.site.config.ts --mode phone",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
@@ -28,12 +30,13 @@
     "@fontsource/mynerve": "^5.3.1",
     "@fontsource/nanum-pen-script": "^5.3.1",
     "@fontsource/yomogi": "^5.3.2",
-    "@hubnx/web-parts": "github:hubnx/web-parts#8a81a1fdd1ef181d839763bf50f297f72818f8e6",
+    "@hubnx/web-parts": "github:hubnx/web-parts#3e202d6b38e54c5d3f3a438a613ab3e8d3fad538",
     "compare-versions": "^6.1.1",
     "fflate": "^0.8.4",
     "pdfjs-dist": "^6.5.438"
   },
   "devDependencies": {
+    "@hubnx/phone": "github:hubnx/web-parts#3e202d6b38e54c5d3f3a438a613ab3e8d3fad538&path:/phone",
     "@types/node": "^26.6.12",
     "axe-core": "^4.14.1",
     "happy-dom": "^21.0.4",
