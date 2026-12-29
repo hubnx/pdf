@@ -1,4 +1,6 @@
 import { hasPdfHeader, PDF_HEADER_SCAN_BYTES } from "../document/pdf-header.ts";
+import { DEFAULT_MAX_PDF_BYTES } from "../document/pdf-loader.ts";
+import { phoneOf, type PhoneShell } from "../phone.ts";
 import { productSite } from "../product.ts";
 import type { ThemePreference } from "../theme/tokens.ts";
 import { words } from "../words.ts";
@@ -10,10 +12,12 @@ export type ShellScreen = "start" | "document";
 
 export interface AppShellOptions {
   container: HTMLElement;
+  phone?: PhoneShell | undefined;
+  onDocumentProblem: (message: string) => void;
   recentFiles: RecentFilesStore;
-  onOpenFile: (file: File) => void;
+  mayClose: () => Promise<boolean>;
+  onOpenFile: (file: File, contents?: ArrayBuffer) => void;
   onOpenRecent?: (entry: RecentFileEntry) => void;
-  /** The person wants to go back to the start; the app decides whether the PDF may close. */
   onBackToStart: () => void;
   onThemeChange?: (preference: ThemePreference) => void;
   initialThemePreference?: ThemePreference;
@@ -41,6 +45,9 @@ async function isPdfFile(file: File): Promise<boolean> {
 export function mountAppShell(options: AppShellOptions): AppShell {
   const { container, recentFiles, onOpenFile, onOpenRecent, onBackToStart, onThemeChange } = options;
   const ownerDocument = container.ownerDocument;
+  const kind = phoneOf(ownerDocument);
+  const phone = kind && options.phone;
+  const dialogOpen = () => ownerDocument.querySelector("dialog[open]") !== null;
   const listeners = new AbortController();
   const { signal } = listeners;
 
@@ -101,6 +108,7 @@ export function mountAppShell(options: AppShellOptions): AppShell {
   );
 
   let dragDepth = 0;
+  // A new choice or Back supersedes a slow read. Finishing an earlier dialog doesn't.
   let fileCheckSequence = 0;
 
   function renderRecentFiles(): void {
@@ -126,7 +134,6 @@ export function mountAppShell(options: AppShellOptions): AppShell {
   }
 
   function setScreen(screen: ShellScreen, fileName?: string): void {
-    fileCheckSequence += 1;
     const onStart = screen === "start";
     // A filled PDF lives in this tab until the person downloads a copy.
     homeLink.target = onStart ? "" : "_blank";
@@ -144,18 +151,53 @@ export function mountAppShell(options: AppShellOptions): AppShell {
     startMain.focus();
   }
 
-  async function handleFile(file: File | undefined): Promise<void> {
-    if (!file) return;
-    const sequence = ++fileCheckSequence;
-    // A file that can't be read goes on to be opened, which says so.
-    const valid = await isPdfFile(file).catch(() => true);
-    if (signal.aborted || sequence !== fileCheckSequence) return;
-    if (!valid) { dropError.textContent = words.start.notPdfError; dropError.hidden = false; return; }
-    dropError.hidden = true;
-    onOpenFile(file);
+  function showFileProblem(message: string): void {
+    if (startMain.hidden) return options.onDocumentProblem(message);
+    dropError.textContent = message;
+    dropError.hidden = false;
   }
 
-  backButton.addEventListener("click", () => onBackToStart(), { signal });
+  let waiting: (() => void) | undefined;
+  let replacing: Promise<boolean> | undefined;
+  async function handleFile(source: File | Promise<File> | undefined): Promise<void> {
+    if (!source) return;
+    waiting = undefined;
+    const sequence = ++fileCheckSequence;
+    const current = () => !signal.aborted && sequence === fileCheckSequence;
+    const file = await Promise.resolve(source).catch(() => null);
+    if (!current()) return;
+    const valid = file && await isPdfFile(file).catch(() => null);
+    if (!current()) return;
+    // A readable header doesn't guarantee the rest. Read once before giving up the open PDF.
+    const contents = file && valid && startMain.hidden && file.size <= DEFAULT_MAX_PDF_BYTES
+      ? await file.arrayBuffer().catch(() => null) : undefined;
+    function ready(): boolean {
+      if (!current()) return false;
+      // Our dialogs stay mounted until the close event delivers the person's answer.
+      if (phone && (dialogOpen() || ownerDocument.querySelector("dialog.dialog"))) { waiting = deliver; return false; }
+      return true;
+    }
+    async function deliver(): Promise<void> {
+      if (!file || !valid || contents === null) {
+        if (ready()) showFileProblem(valid === false ? words.start.notPdfError : words.reader.openFailed);
+        return;
+      }
+      // The question is about losing the current PDF, whichever file replaces it.
+      if (!replacing) {
+        if (!ready()) return;
+        replacing = options.mayClose().finally(() => { replacing = undefined; });
+      }
+      if (!await replacing || !ready()) return;
+      dropError.hidden = true;
+      onOpenFile(file, contents);
+    }
+    await deliver();
+  }
+
+  backButton.addEventListener("click", async () => {
+    fileCheckSequence++;
+    if (await options.mayClose() && !signal.aborted && !dialogOpen()) onBackToStart();
+  }, { signal });
   themeSelect.addEventListener("change", () => onThemeChange?.(themeSelect.value as ThemePreference), { signal });
   const chooseFile = () => fileInput.click();
   openButton.addEventListener("click", chooseFile, { signal });
@@ -168,7 +210,7 @@ export function mountAppShell(options: AppShellOptions): AppShell {
       void recentFiles.remove(target.dataset.removeRecentId).then(renderRecentFiles);
     } else if (target.dataset.openRecentId) {
       const entry = recentFiles.list().find((item) => item.id === target.dataset.openRecentId);
-      if (entry) onOpenRecent?.(entry);
+      if (entry) { fileCheckSequence++; onOpenRecent?.(entry); }
     }
   }, { signal });
 
@@ -180,6 +222,25 @@ export function mountAppShell(options: AppShellOptions): AppShell {
 
   setScreen("start");
 
+  if (kind === "android") {
+    ownerDocument.addEventListener("phone-back", event => {
+      if (backButton.hidden || dialogOpen()) return;
+      event.preventDefault();
+      backButton.click();
+    }, { signal });
+  }
+  if (phone) {
+    ownerDocument.addEventListener("close", () => {
+      // Let the dialog's answer finish changing screens before offering another file.
+      if (waiting) setTimeout(waiting, 0);
+      waiting = undefined;
+    }, { capture: true, signal });
+    void phone.onOpened(handleFile).catch(() => {
+      console.error("pdf.phone_open_listener_failed");
+      if (!signal.aborted) showFileProblem(words.reader.openFailed);
+    });
+  }
+
   return {
     showStart,
     chooseFile,
@@ -189,6 +250,6 @@ export function mountAppShell(options: AppShellOptions): AppShell {
     setThemePreference(preference) { themeSelect.value = preference; },
     getViewportElement: () => viewport,
     getPanelElement: () => panel,
-    destroy() { listeners.abort(); container.replaceChildren(); },
+    destroy() { listeners.abort(); waiting = undefined; container.replaceChildren(); },
   };
 }

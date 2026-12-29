@@ -1,12 +1,13 @@
 import "./reader.css";
 import { PdfPasswordRequiredError, PdfTooLargeError } from "../document/pdf-errors.ts";
-import { DEFAULT_MAX_PDF_BYTES, openPdfDocument, type LoadedPdfDocument } from "../document/pdf-loader.ts";
+import { DEFAULT_MAX_PDF_BYTES, openPdfDocument, pdfjsDocumentOf, type LoadedPdfDocument } from "../document/pdf-loader.ts";
 import { makeFillAndSign } from "../fill-sign/panel.ts";
 import { makeFile } from "../local-download/download.ts";
 import type { SaveFile, ShareFile, ShareResult } from "../local-download/hand-over.ts";
 import { openDialog } from "../shell/dialog.ts";
 import { elementMaker } from "../shell/element.ts";
 import type { Signatures } from "../signature/saved.ts";
+import type { MarkEditor } from "../viewer/mark-editors.ts";
 import { showPages, type PageView } from "../viewer/page-view.ts";
 import { words } from "../words.ts";
 import { askBeforeClosing } from "./close-dialog.ts";
@@ -19,7 +20,8 @@ export type OpenResult = { status: "open" | "cancelled" | "replaced" } | { statu
 export interface Reader {
   /** Whether the open PDF may go. With changes that aren't in a file yet, the person decides. */
   mayClose(): Promise<boolean>;
-  open(file: File): Promise<OpenResult>;
+  showProblem(message: string): void;
+  open(file: File, contents?: ArrayBuffer): Promise<OpenResult>;
   close(): void;
 }
 
@@ -75,20 +77,22 @@ export function createReader({ container, fillAndSign, signatures, now, save, sh
   const element = elementMaker(ownerDocument);
   const nothingToLose = async () => true;
   let mayClose: () => Promise<boolean> = nothingToLose;
+  let reportProblem: ((message: string) => void) | undefined;
   let closeCurrent = () => {};
 
   function close(): void {
     closeCurrent();
     closeCurrent = () => {};
     mayClose = nothingToLose;
+    reportProblem = undefined;
     container.replaceChildren();
     fillAndSign.replaceChildren();
   }
 
   /** Answers null when the person cancels at the password, or the PDF was closed meanwhile. */
-  async function load({ file, signal }: { file: File; signal: AbortSignal }): Promise<LoadedPdfDocument | null> {
+  async function load({ file, contents, signal }: { file: File; contents: ArrayBuffer | undefined; signal: AbortSignal }): Promise<LoadedPdfDocument | null> {
     if (file.size > DEFAULT_MAX_PDF_BYTES) throw new PdfTooLargeError();
-    const bytes = new Uint8Array(await file.arrayBuffer());
+    const bytes = new Uint8Array(contents ?? await file.arrayBuffer());
     try {
       return await openPdfDocument({ bytes, signal });
     } catch (error) {
@@ -98,16 +102,22 @@ export function createReader({ container, fillAndSign, signatures, now, save, sh
     }
   }
 
-  function show({ document, fileName }: { document: LoadedPdfDocument; fileName: string }): void {
-    const listeners = new AbortController();
-    const { signal } = listeners;
-    const notice = element("div", { role: "status" });
+  function makeProblemLine() {
     const problem = element("p", { class: "reader-problem", role: "alert", hidden: true });
-    const note = element("p", { class: "reader-note", role: "status", hidden: true });
     function showProblem(message: string | null): void {
       problem.textContent = message;
       problem.hidden = message === null;
     }
+    reportProblem = showProblem;
+    return { problem, showProblem };
+  }
+
+  function show({ document, fileName, line }: { document: LoadedPdfDocument; fileName: string; line: ReturnType<typeof makeProblemLine> }): void {
+    const { problem, showProblem } = line;
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    const notice = element("div", { role: "status" });
+    const note = element("p", { class: "reader-note", role: "status", hidden: true });
     // Said before the person fills in a form that can't be saved.
     void document.findDamagedPage().then((damaged) => { if (damaged !== null) showProblem(words.reader.damagedPage(damaged)); });
     const pages = element("div", { class: "reader-pages" });
@@ -123,9 +133,53 @@ export function createReader({ container, fillAndSign, signatures, now, save, sh
     });
     let edits = 0;
     let savedEdits = 0;
+    const keeping = new Set<ReturnType<Signatures["keep"]>>();
+    const tools = makeFillAndSign({
+      ownerDocument, getMarks: () => view.marks, now,
+      signatures: {
+        ...signatures,
+        keep(signature) {
+          const saved = signatures.keep(signature);
+          keeping.add(saved);
+          void saved.finally(() => keeping.delete(saved));
+          return saved;
+        },
+      },
+    });
+    // Undo, Cut and Delete remove a mark from the copy. Scrolling its page away only removes it from the screen.
+    function signatureMarks(): MarkEditor[] {
+      const marks: MarkEditor[] = [];
+      for (const [, mark] of pdfjsDocumentOf(document).annotationStorage) {
+        if (mark.div?.classList.contains("signatureEditor")) marks.push(mark);
+      }
+      return marks;
+    }
+    // A mark keeps its editor when moved or resized. History rebuilds it from its ink in a new editor.
+    const placements = new WeakMap<MarkEditor, string>();
+    const inkBySignature = new Map<string, string>();
+    const inkOf = (mark: MarkEditor) => JSON.stringify(mark.serialize(true)!.paths!.points);
+    const choice = ".signature-choice";
+    function unplacedSignature() {
+      const choices = tools.panel.querySelectorAll<HTMLButtonElement>(choice);
+      if (!choices.length) return;
+      const saved = new Set(signatures.list().map(item => item.id));
+      if (inkBySignature.size) {
+        const restored = new Map<string, MarkEditor>();
+        for (const mark of signatureMarks()) {
+          const id = placements.get(mark);
+          if (id) saved.add(id);
+          else restored.set(inkOf(mark), mark);
+        }
+        for (const [id, ink] of inkBySignature) {
+          const mark = restored.get(ink);
+          if (mark) { placements.set(mark, id); saved.add(id); }
+        }
+      }
+      return [...choices].find(button => !saved.has(button.dataset.id!));
+    }
     function hasChanges(): boolean {
       view.marks.finishEditing();
-      return edits !== savedEdits;
+      return edits !== savedEdits || keeping.size > 0 || !!unplacedSignature();
     }
     type CopyProblem = "missing" | "old-answers" | "save" | "share";
     const copyProblems = new Map<CopyProblem, string>();
@@ -194,26 +248,73 @@ export function createReader({ container, fillAndSign, signatures, now, save, sh
     }
     async function askToClose(): Promise<boolean> {
       // During Save and close the person can still change the pages or ask for another copy.
-      while (copying || hasChanges()) {
+      while (!signal.aborted) {
+        // What is wrong with a copy that is still being made is said on this page.
         if (copying) {
-          if (!await copying || signal.aborted) return false;
+          if (!await copying) return false;
+          continue;
+        }
+        // If storage fails, the drawing will be available only in this panel.
+        if (keeping.size) {
+          await Promise.all(keeping);
+          continue;
+        }
+        if (!hasChanges()) return true;
+        const dialog = ownerDocument.querySelector("dialog[open], dialog.dialog");
+        if (dialog) {
+          await new Promise(resolve => dialog.addEventListener("close", resolve, { once: true }));
           continue;
         }
         const answer = await askBeforeClosing({ ownerDocument, fileName });
         if (signal.aborted) return false;
         if (answer !== "save") return answer === "close";
+        const pending = unplacedSignature();
+        if (pending) {
+          pending.focus();
+          if (pending.getAttribute("aria-pressed") !== "true") pending.dispatchEvent(new MouseEvent("click", { detail: 1 }));
+          showProblem(words.fillAndSign.placingSignature);
+          return false;
+        }
         queueCopy({ save });
       }
-      return true;
+      return false;
     }
     // One question at a time, whoever asks: the button, a dropped file or both.
     let asked: Promise<boolean> | undefined;
     mayClose = () => (asked ??= askToClose().finally(() => { asked = undefined; }));
-    const tools = makeFillAndSign({ ownerDocument, getMarks: () => view.marks, signatures, now });
     container.replaceChildren(toolbar, notice, problem, note, pages);
+    // A page click clears the ink tool before the viewer reports the edit. A keyboard choice places it directly.
+    let placing: { id: string; before: Set<MarkEditor> } | undefined;
+    function trackPlacement(id: string | undefined) {
+      placing = id ? { id, before: new Set(signatureMarks()) } : undefined;
+    }
+    pages.addEventListener("click", () => {
+      trackPlacement(view.marks.getState().tool?.kind === "ink"
+        ? tools.panel.querySelector<HTMLElement>(`${choice}[aria-pressed="true"]`)?.dataset.id : undefined);
+    }, { capture: true });
+    tools.panel.addEventListener("click", event => {
+      trackPlacement(event.detail === 0 && event.target instanceof Element ? event.target.closest<HTMLElement>(choice)?.dataset.id : undefined);
+    }, { capture: true });
+    ownerDocument.addEventListener("keydown", event => {
+      if (event.key === "Escape") placing = undefined;
+    }, { capture: true, signal });
     view = showPages({
-      container: pages, document, label: words.reader.pages, onChange: showState, onMarksChange: tools.show,
-      onEdited() { edits += 1; },
+      container: pages, document, label: words.reader.pages, onChange: showState,
+      onMarksChange(state) {
+        tools.show(state);
+        if (state.tool?.kind !== "ink" && problem.textContent === words.fillAndSign.placingSignature) showProblem(null);
+      },
+      onEdited() {
+        edits += 1;
+        if (!placing) return;
+        const { id, before } = placing;
+        placing = undefined;
+        const [added, other] = signatureMarks().filter(mark => !before.has(mark));
+        if (added && !other && !view.marks.getState().tool) {
+          placements.set(added, id);
+          inkBySignature.set(id, inkOf(added));
+        }
+      },
       onExternalLink: (url) => askBeforeOpeningLink({ ownerDocument, url }),
     });
     tools.show(view.marks.getState());
@@ -234,15 +335,17 @@ export function createReader({ container, fillAndSign, signatures, now, save, sh
 
   return {
     mayClose: () => mayClose(),
-    async open(file) {
+    showProblem: (message) => reportProblem?.(message),
+    async open(file, contents) {
       close();
       const opening = new AbortController();
       const { signal } = opening;
       closeCurrent = () => opening.abort();
-      container.replaceChildren(element("p", { class: "reader-status", role: "status" }, words.reader.opening));
+      const line = makeProblemLine();
+      container.replaceChildren(element("p", { class: "reader-status", role: "status" }, words.reader.opening), line.problem);
       let document: LoadedPdfDocument | null = null;
       try {
-        document = await load({ file, signal });
+        document = await load({ file, contents, signal });
         if (signal.aborted) {
           await document?.destroy();
           return { status: "replaced" };
@@ -251,7 +354,7 @@ export function createReader({ container, fillAndSign, signatures, now, save, sh
           close();
           return { status: "cancelled" };
         }
-        show({ document, fileName: file.name });
+        show({ document, fileName: file.name, line });
         return { status: "open" };
       } catch (error) {
         document?.destroy().catch(() => { console.error("pdf.close_failed"); });

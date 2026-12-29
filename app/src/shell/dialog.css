@@ -1,4 +1,11 @@
-.dialog { width: min(28rem, calc(100vw - 2 * var(--hubnx-spacing-md))); max-height: calc(100dvh - 2 * var(--hubnx-spacing-md)); padding: var(--hubnx-spacing-lg); border: 1px solid var(--hubnx-border); border-radius: var(--hubnx-radius-lg); background: var(--hubnx-surface); color: var(--hubnx-text-primary); overflow: auto; }
+.dialog {
+  inset: var(--hubnx-inset-top) var(--hubnx-inset-right) var(--hubnx-inset-bottom) var(--hubnx-inset-left);
+  width: 28rem;
+  max-width: calc(100vw - var(--hubnx-inset-left) - var(--hubnx-inset-right) - 2 * var(--hubnx-spacing-md));
+  max-height: calc(100dvh - var(--hubnx-inset-top) - var(--hubnx-inset-bottom) - 2 * var(--hubnx-spacing-md));
+  padding: var(--hubnx-spacing-lg); border: 1px solid var(--hubnx-border); border-radius: var(--hubnx-radius-lg);
+  background: var(--hubnx-surface); color: var(--hubnx-text-primary); overflow: auto;
+}
 .dialog::backdrop { background: rgb(0 0 0 / 0.5); }
 .dialog[open], .dialog-form { display: flex; flex-direction: column; gap: var(--hubnx-spacing-md); }
 .dialog :is(h2, p) { margin: 0; overflow-wrap: anywhere; }

@@ -11,7 +11,8 @@
 
 /* Let the row grow with a wrapped toolbar or warning, keeping part of the page in view. */
 .document-viewport:has(> .reader-pages) { display: flex; flex-direction: column; min-height: min-content; padding: 0; overflow: hidden; }
-.reader-pages { position: relative; flex: 1; min-height: 8rem; }
+.document-viewport { --reader-right: var(--hubnx-inset-right); }
+.reader-pages { position: relative; flex: 1; min-height: 8rem; margin-left: var(--hubnx-inset-left); margin-right: var(--reader-right); }
 .page-scroller { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; }
 .page-scroller:focus-visible { outline-offset: calc(-1 * var(--hubnx-focus-ring-width)); }
 
@@ -30,7 +31,16 @@
 .reader-problem { background: var(--hubnx-report-invalid-background); color: var(--hubnx-report-invalid-text); font-weight: var(--hubnx-font-weight-medium); }
 .reader-note { background: var(--hubnx-surface); color: var(--hubnx-text-primary); }
 
+.reader-toolbar { --gutter: var(--hubnx-spacing-sm); }
+.reader-status { --gutter: var(--hubnx-spacing-xl); }
+.reader-problem, .reader-note { --gutter: var(--hubnx-spacing-md); }
+.reader-toolbar, .reader-status, .reader-problem, .reader-note {
+  padding-left: calc(var(--gutter) + var(--hubnx-inset-left));
+  padding-right: calc(var(--gutter) + var(--reader-right));
+}
+
 @media (min-width: 640px) {
+  .document-viewport { --reader-right: 0px; }
   .shell-document { grid-template-rows: 1fr; }
   .shell-document .side-panel { max-height: none; }
 }

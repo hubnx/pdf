@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
+import { Window } from "happy-dom";
 import { expect, onTestFinished, test } from "vitest";
 import { contrastRatio, parseHexColour, relativeLuminance } from "./contrast.ts";
 import { colourTokens, toCssCustomProperties } from "./tokens.ts";
@@ -91,12 +92,63 @@ function propertiesFor(...matchingSelectors: string[]) {
   return properties;
 }
 
+const sides = ["top", "right", "bottom", "left"];
+const insets = Object.fromEntries(sides.map(side => [
+  `--hubnx-inset-${side}`, `var(--edge-${side}, env(safe-area-inset-${side}, 0px))`,
+]));
+
+test("only tokens.css reads the phone and browser edges", () => {
+  expect(propertiesFor(":root")).toMatchObject(insets);
+  const source = `${import.meta.dirname}/..`;
+  for (const file of globSync("**/*.css", { cwd: source, exclude: ["theme/tokens.css"] })) {
+    expect(readFileSync(`${source}/${file}`, "utf8"), file).not.toMatch(/--edge-|safe-area-inset/);
+  }
+});
+
+test.each([320, 800])("at %ipx the shell, reader and dialogs keep their controls inside the live insets", width => {
+  const window = new Window({ width });
+  const { document } = window;
+  const style = document.createElement("style");
+  style.textContent = [stylesheet, ...["shell/app-shell", "reader/reader", "shell/dialog"].map(file =>
+    readFileSync(`${import.meta.dirname}/../${file}.css`, "utf8"))].join("\n");
+  document.head.append(style);
+  document.body.innerHTML = `
+    <a class="skip-link" href="#">Skip</a><header class="shell-header"></header>
+    <main class="shell-start"></main><footer class="shell-footer"></footer>
+    <div class="shell-document">
+      <main class="document-viewport"><div class="reader-toolbar"></div><div class="reader-pages"></div></main>
+      <aside class="side-panel"></aside>
+    </div><dialog class="dialog" open></dialog>`;
+  const css = (name: string) => window.getComputedStyle(document.querySelector(`.${name}`)!);
+  document.querySelector("a")!.focus();
+  const narrow = width < 640;
+  for (const [side, pixels] of Object.entries({ top: 21, right: 22, bottom: 23, left: 24 })) {
+    document.documentElement.style.setProperty(`--hubnx-inset-${side}`, `${pixels}px`);
+  }
+  expect(css("skip-link").getPropertyValue("inset-block-start")).toContain("21px");
+  expect(css("shell-header").getPropertyValue("padding-block")).toContain("21px");
+  expect(css("shell-footer").paddingBottom).toContain("23px");
+  for (const name of ["shell-header", "shell-start", "shell-footer", "side-panel"]) {
+    expect(css(name).paddingRight, name).toContain("22px");
+    if (narrow || name !== "side-panel") expect(css(name).paddingLeft, name).toContain("24px");
+  }
+  const right = narrow ? "22px" : "0px";
+  expect(css("reader-pages").marginLeft).toBe("24px");
+  expect(css("reader-pages").marginRight).toBe(right);
+  expect(css("reader-toolbar").paddingLeft).toBe("calc(8px + 24px)");
+  expect(css("reader-toolbar").paddingRight).toBe(`calc(8px + ${right})`);
+  expect(css("dialog").getPropertyValue("inset")).toBe("21px 22px 23px 24px");
+  // Padding scrolls away. The entire scrollport must end above the home bar.
+  expect(css("side-panel").overflow).toBe("auto");
+  expect(css("side-panel").borderBottomWidth).toBe("23px");
+});
+
 test("CSS custom properties match every token and default to light", () => {
-  expect(propertiesFor(":root")).toEqual(toCssCustomProperties("light"));
+  expect(propertiesFor(":root")).toEqual({ ...toCssCustomProperties("light"), ...insets });
   for (const theme of ["light", "dark"] as const) {
     const selector = `[data-theme="${theme}"]`;
     const expected = toCssCustomProperties(theme);
     expect(propertiesFor(selector)).toEqual(expected);
-    expect(propertiesFor(":root", selector)).toEqual(expected);
+    expect(propertiesFor(":root", selector)).toEqual({ ...expected, ...insets });
   }
 });

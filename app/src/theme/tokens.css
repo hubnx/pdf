@@ -1,3 +1,10 @@
+:root {
+  --hubnx-inset-top: var(--edge-top, env(safe-area-inset-top, 0px));
+  --hubnx-inset-right: var(--edge-right, env(safe-area-inset-right, 0px));
+  --hubnx-inset-bottom: var(--edge-bottom, env(safe-area-inset-bottom, 0px));
+  --hubnx-inset-left: var(--edge-left, env(safe-area-inset-left, 0px));
+}
+
 :root,
 [data-theme="light"],
 [data-theme="dark"] {

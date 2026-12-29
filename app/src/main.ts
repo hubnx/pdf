@@ -5,6 +5,7 @@ import { createThemeController } from "./theme/theme-controller.ts";
 import { startDownload } from "./local-download/download.ts";
 import { browserShare, type SaveFile, type ShareFile } from "./local-download/hand-over.ts";
 import { createReader } from "./reader/reader.ts";
+import type { PhoneShell } from "./phone.ts";
 import { mountAppShell, type AppShell } from "./shell/app-shell.ts";
 import { createRecentFilesStore, type RecentFilesLock, type RecentFilesStorage } from "./shell/recent-files.ts";
 import { createSignatures } from "./signature/saved.ts";
@@ -35,6 +36,7 @@ export function bootApp(options?: {
   now?: () => Date;
   share?: ShareFile | null;
   save?: SaveFile;
+  phone?: PhoneShell;
 }): AppShell {
   const browserWindow = options?.browserWindow ?? window;
   const ownerDocument = options?.container?.ownerDocument ?? browserWindow.document;
@@ -69,33 +71,35 @@ export function bootApp(options?: {
   });
 
   let saveNotice: string | null = null;
-  const openFile = async (file: File) => {
-    if (!await reader.mayClose()) return;
+  const openFile = async (file: File, contents?: ArrayBuffer) => {
     mounted.showDocument({ fileName: file.name });
-    if (saveNotice) mounted.setRecentNotice(storageNotice);
-    const result = await reader.open(file);
+    mounted.setRecentNotice(storageNotice);
+    const result = await reader.open(file, contents);
     if (result.status === "failed") mounted.showStart({ message: result.message });
     if (result.status === "cancelled") mounted.showStart();
     if (result.status !== "open") return;
     await recentFiles.record({ id: `${file.name}:${file.size}:${file.lastModified}`, name: file.name, openedAtIso: now().toISOString(), sizeBytes: file.size });
     mounted.refreshRecentFiles();
   };
-  const backToStart = async () => {
-    saveNotice = null;
-    if (!await reader.mayClose()) return;
-    reader.close();
-    mounted.showStart();
-    if (saveNotice) mounted.setRecentNotice([saveNotice, storageNotice].filter(Boolean).join(" "));
-  };
   const mounted = mountAppShell({
     container,
+    phone: options?.phone,
+    onDocumentProblem: (message) => reader.showProblem(message),
     recentFiles,
     initialThemePreference: themeController.getPreference(),
     onThemeChange: (preference) => themeController.setPreference(preference),
-    onOpenFile: (file) => { void openFile(file); },
+    mayClose: () => {
+      saveNotice = null;
+      return reader.mayClose();
+    },
+    onBackToStart() {
+      reader.close();
+      mounted.showStart();
+      if (saveNotice) mounted.setRecentNotice([saveNotice, storageNotice].filter(Boolean).join(" "));
+    },
+    onOpenFile: openFile,
     // A browser gives no way back to a file by its name, so the person picks it again.
     onOpenRecent: (entry) => { mounted.showStart({ message: words.start.chooseAgain(entry.name) }); mounted.chooseFile(); },
-    onBackToStart: () => { void backToStart(); },
   });
   const reader = createReader({
     container: mounted.getViewportElement(),
@@ -114,6 +118,7 @@ export function bootApp(options?: {
 
   const destroyShell = shell.destroy;
   return { ...shell, destroy() {
+    shell = null;
     reader.close();
     colorSchemeQuery.removeEventListener("change", onColorSchemeChange);
     themeController.destroy();

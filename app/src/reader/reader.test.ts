@@ -1,10 +1,17 @@
 // @vitest-environment happy-dom
+import { setImmediate } from "node:timers/promises";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import type { SavedCopy } from "../document/checked-copy.ts";
 import { InvalidPdfError, PdfPasswordRequiredError } from "../document/pdf-errors.ts";
-import { DEFAULT_MAX_PDF_BYTES, openPdfDocument, type LoadedPdfDocument } from "../document/pdf-loader.ts";
+import { DEFAULT_MAX_PDF_BYTES, openPdfDocument, pdfjsDocumentOf, type LoadedPdfDocument } from "../document/pdf-loader.ts";
 import type { SaveFile, ShareFile } from "../local-download/hand-over.ts";
 import { bootApp } from "../main.ts";
+import { openDialog } from "../shell/dialog.ts";
+import type { ListLock } from "../shell/stored-list.ts";
+import { inkFromStrokes } from "../signature/ink.ts";
+import { signaturesStorageKey } from "../signature/saved.ts";
+import type { MarksState, NewMark } from "../viewer/marks.ts";
+import { openPages, signature } from "../viewer/marks-fixture.ts";
 import { showPages, type PageViewState } from "../viewer/page-view.ts";
 import { words } from "../words.ts";
 import type { CloseAnswer } from "./close-dialog.ts";
@@ -12,9 +19,11 @@ import { createReader } from "./reader.ts";
 
 // pdf.js's viewer needs a real layout, so the browser check covers it; these tests cover what the reader does around it.
 vi.mock("../viewer/page-view.ts", () => ({ showPages: vi.fn() }));
+vi.mock("../signature/ink.ts", () => ({ inkFromStrokes: vi.fn(), drawStrokes: vi.fn() }));
 vi.mock("../document/pdf-loader.ts", async (importOriginal) => ({
   ...await importOriginal<typeof import("../document/pdf-loader.ts")>(),
   openPdfDocument: vi.fn(),
+  pdfjsDocumentOf: vi.fn(() => ({ annotationStorage: new Map() })),
 }));
 
 const pdfFile = (name = "lease.pdf") => new File(["%PDF-1.7"], name, { type: "application/pdf" });
@@ -30,6 +39,8 @@ function fakeDocument(pageCount = 3) {
 
 function fakeView() {
   const state: PageViewState = { currentPage: 1, zoom: 1 };
+  let tool: NewMark | null = null;
+  let reportMarks: (state: MarksState) => void = () => {};
   let report: (state: PageViewState) => void = () => {};
   const view = {
     /** What the person does on the pages. */
@@ -39,10 +50,20 @@ function fakeView() {
     goToPage: vi.fn((page: number) => { state.currentPage = page; report(state); }),
     setZoom: vi.fn((zoom: unknown) => { if (typeof zoom === "number") state.zoom = zoom; report(state); }),
     focus: vi.fn(),
-    marks: { getState: () => ({ tool: null, canUndo: false, canRedo: false }), setTool: vi.fn(), addInView: vi.fn(), restyleSelected: vi.fn(), undo: vi.fn(), redo: vi.fn(), finishEditing: vi.fn() },
+    marks: {
+      getState: () => ({ tool, canUndo: false, canRedo: false }),
+      async setTool(chosen: NewMark | null) { tool = chosen; reportMarks(this.getState()); },
+      addInView: vi.fn(), restyleSelected: vi.fn(), undo: vi.fn(), redo: vi.fn(), finishEditing: vi.fn(),
+    },
     destroy: vi.fn(),
   };
-  vi.mocked(showPages).mockImplementation(({ onChange, onEdited }) => { report = onChange; view.edit = onEdited; onChange(state); return view; });
+  vi.mocked(showPages).mockImplementation(({ onChange, onEdited, onMarksChange }) => {
+    report = onChange;
+    reportMarks = onMarksChange;
+    view.edit = onEdited;
+    onChange(state);
+    return view;
+  });
   return view;
 }
 
@@ -75,6 +96,388 @@ const textButton = (label: string, parent: ParentNode = container) =>
   [...parent.querySelectorAll("button")].find((item) => item.textContent === label);
 const saveButton = () => textButton("Save PDF")!;
 const shareButton = () => textButton("Share")!;
+
+function bootPhone(kind = "android", locks?: ListLock) {
+  if (kind) document.documentElement.dataset.phone = kind;
+  const view = fakeView();
+  const pdf = fakeDocument();
+  vi.mocked(openPdfDocument).mockResolvedValue(pdf);
+  let send!: (file: Promise<File>) => void;
+  const onOpened = vi.fn(async (heard: typeof send) => { send = heard; });
+  const browserWindow = locks ? { document, localStorage, matchMedia: window.matchMedia.bind(window), navigator: { locks } } : window;
+  const shell = bootApp({ container, phone: { onOpened }, browserWindow, save });
+  onTestFinished(() => {
+    shell.destroy();
+    delete document.documentElement.dataset.phone;
+    localStorage.clear();
+  });
+  if (kind) expect(onOpened).toHaveBeenCalledOnce();
+  const open = async (name: string) => {
+    send(Promise.resolve(pdfFile(name)));
+    await vi.waitFor(() => {
+      expect(container.querySelector(".document-filename")?.textContent).toBe(name);
+      expect(container.querySelector(".reader-pages")).not.toBeNull();
+    }, { timeout: 10_000 });
+  };
+  return { view, pdf, open, onOpened, send, shell };
+}
+
+const pressCloseChoice = (choice: CloseAnswer) =>
+  [...document.querySelectorAll<HTMLButtonElement>("dialog button")].find(({ textContent }) => textContent === words.reader.close.choices[choice])!.click();
+const backCancelled = () => !document.dispatchEvent(new Event("phone-back", { cancelable: true }));
+
+test("a browser listens for neither phone files nor phone-back", () => {
+  const listen = vi.spyOn(document, "addEventListener");
+  const { onOpened } = bootPhone("");
+  expect(onOpened).not.toHaveBeenCalled();
+  expect(listen.mock.calls.map(([type]) => type)).not.toContain("phone-back");
+  listen.mockRestore();
+});
+
+test("phone-back is left alone on the start screen and under a dialog, and cancelled to leave an open PDF", async () => {
+  const { open, view } = bootPhone();
+  expect(backCancelled()).toBe(false);
+  await open("lease.pdf");
+  const dialog = openDialog({ ownerDocument: document, title: "Signature", body: [] });
+  expect(backCancelled()).toBe(false);
+  expect(dialog.isOpen()).toBe(true);
+  dialog.close();
+  expect(backCancelled()).toBe(true);
+  await vi.waitFor(() => expect(container.querySelector<HTMLElement>(".shell-start")!.hidden).toBe(false));
+  expect(view.destroy).toHaveBeenCalledOnce();
+});
+
+test("phone-back asks before leaving changes and a waiting file gets its own decision after Keep working", async () => {
+  const { open, view, send } = bootPhone();
+  await open("lease.pdf");
+  view.edit();
+  expect(backCancelled()).toBe(true);
+  const question = document.querySelector<HTMLDialogElement>("dialog[open]")!;
+  expect(question.textContent).toContain(words.reader.close.title);
+  expect(backCancelled()).toBe(false);
+  send(Promise.resolve(pdfFile("other.pdf")));
+  await setImmediate();
+  question.close();
+  await vi.waitFor(() => expect(document.querySelector("dialog[open]")?.textContent).toContain("lease.pdf"), { timeout: 10_000 });
+  expect(view.destroy).not.toHaveBeenCalled();
+});
+
+test("a PDF from another app is shown and a second asks before replacing changes", async () => {
+  const { open, view, send } = bootPhone("ios");
+  await open("first.pdf");
+  view.edit();
+  send(Promise.resolve(pdfFile("second.pdf")));
+  await vi.waitFor(() => expect(document.querySelector("dialog[open]")?.textContent).toContain("first.pdf"), { timeout: 10_000 });
+  expect(view.destroy).not.toHaveBeenCalled();
+  pressCloseChoice("close");
+  await vi.waitFor(() => expect(container.querySelector(".document-filename")?.textContent).toBe("second.pdf"), { timeout: 10_000 });
+});
+
+const makeSignature = () => [...container.querySelectorAll("button")].find(item => item.textContent === words.fillAndSign.signature.make)!.click();
+
+function useDrawing({ keep }: { keep: boolean }) {
+  // The canvas is drawn in a browser. Use its traced ink here.
+  vi.mocked(inkFromStrokes).mockReturnValue({ edges: [Float32Array.of(0, 0, 40, 0, 40, 5)], width: 40, height: 5 });
+  document.querySelector<HTMLInputElement>("dialog input[type=checkbox]")!.checked = keep;
+  document.querySelector<HTMLButtonElement>("dialog button[type=submit]")!.click();
+}
+
+test("switching to Date leaves an unplaced drawing protected on Open, Back and reload", async () => {
+  const { open, send, view } = bootPhone();
+  await open("lease.pdf");
+  makeSignature();
+  useDrawing({ keep: false });
+  await setImmediate();
+  expect(view.marks.getState().tool?.kind).toBe("ink");
+  const date = [...container.querySelectorAll("button")].find(item => item.textContent === words.fillAndSign.tools.date)!;
+  date.dispatchEvent(new MouseEvent("click", { detail: 1, bubbles: true }));
+  expect(view.marks.getState().tool?.kind).toBe("text");
+  send(Promise.resolve(pdfFile("other.pdf")));
+  await setImmediate();
+  expect(document.querySelector("dialog[open]")?.textContent).toContain("lease.pdf");
+  pressCloseChoice("keep-working");
+  await setImmediate();
+  expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(false);
+  view.edit();
+  expect(backCancelled()).toBe(true);
+  pressCloseChoice("save");
+  await setImmediate();
+  expect(save).not.toHaveBeenCalled();
+  expect(view.destroy).not.toHaveBeenCalled();
+  expect(container.querySelector(".signature-choice")?.getAttribute("aria-pressed")).toBe("true");
+});
+
+test.each(["missed click", "cancelled keyboard placement"])("a %s followed by a field edit leaves the drawing protected until removed", async method => {
+  const { open, view } = bootPhone();
+  await open("lease.pdf");
+  makeSignature();
+  useDrawing({ keep: false });
+  await setImmediate();
+  expect(view.marks.getState().tool?.kind).toBe("ink");
+  if (method === "missed click") container.querySelector<HTMLElement>(".reader-pages")!.click();
+  else container.querySelector<HTMLButtonElement>(".signature-choice")!.click();
+  // Escape, then an edit that does make it into the copy.
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await view.marks.setTool(null);
+  view.edit();
+  saveButton().click();
+  await setImmediate();
+  expect(save).toHaveBeenCalledOnce();
+  expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(false);
+  container.querySelector<HTMLButtonElement>(".signature-list .tool-button")!.click();
+  document.querySelector<HTMLButtonElement>("dialog .button-primary")!.click();
+  expect(container.querySelector(".signature-choice")).toBeNull();
+  expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(true);
+});
+
+test("choosing a saved signature on unchanged pages needs no warning", async () => {
+  const { open, view } = bootPhone();
+  await open("lease.pdf");
+  makeSignature();
+  useDrawing({ keep: true });
+  await setImmediate();
+  expect(localStorage.getItem(signaturesStorageKey)).toBeTruthy();
+  const choice = container.querySelector<HTMLButtonElement>(".signature-choice")!;
+  const choose = () => choice.dispatchEvent(new MouseEvent("click", { detail: 1, bubbles: true }));
+  choose();
+  expect(view.marks.getState().tool).toBeNull();
+  choose();
+  expect(view.marks.getState().tool?.kind).toBe("ink");
+  expect(backCancelled()).toBe(true);
+  await setImmediate();
+  expect(view.destroy).toHaveBeenCalledOnce();
+});
+
+test("a file waits for signature storage and asks before losing the fallback drawing", async () => {
+  let fail!: () => void;
+  const { open, send, view } = bootPhone("android", {
+    async request<T>(name: string, change: () => T): Promise<Awaited<T>> {
+      if (name === signaturesStorageKey) await new Promise<never>((_, reject) => { fail = () => reject(new Error()); });
+      return await change();
+    },
+  });
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  await open("lease.pdf");
+  makeSignature();
+  send(Promise.resolve(pdfFile("other.pdf")));
+  await setImmediate();
+  useDrawing({ keep: true });
+  await setImmediate();
+  expect(fail).toBeDefined();
+  // Run the delivery scheduled by the dialog's close event while the lock is held.
+  await new Promise(resolve => setTimeout(resolve, 0));
+  fail();
+  await vi.waitFor(() => expect(console.error).toHaveBeenCalledWith("signatures.storage", "save"), { timeout: 10_000 });
+  expect(view.destroy).not.toHaveBeenCalled();
+  expect(container.querySelector(".signature-notice")?.textContent).toBe(words.fillAndSign.notKept);
+  await vi.waitFor(() => expect(document.querySelector("dialog[open]")?.textContent).toContain("lease.pdf"), { timeout: 10_000 });
+});
+
+test("the latest incoming PDF shares the answer to an open replacement question", async () => {
+  const { open, view, send } = bootPhone();
+  await open("lease.pdf");
+  view.edit();
+  send(Promise.resolve(pdfFile("other.pdf")));
+  await setImmediate();
+  expect(document.querySelector("dialog[open]")?.textContent).toContain("lease.pdf");
+  send(Promise.resolve(pdfFile("last.pdf")));
+  await setImmediate();
+  pressCloseChoice("close");
+  await vi.waitFor(() => expect(container.querySelector(".document-filename")?.textContent).toBe("last.pdf"), { timeout: 10_000 });
+  expect(view.destroy).toHaveBeenCalledOnce();
+});
+
+test("a close question after a slow save waits behind the signature dialog", async () => {
+  const { open, send, pdf, view } = bootPhone();
+  await open("lease.pdf");
+  let finish!: (copy: SavedCopy) => void;
+  pdf.saveCopy.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  saveButton().click();
+  send(Promise.resolve(pdfFile("other.pdf")));
+  await setImmediate();
+  view.edit();
+  makeSignature();
+  const dialog = document.querySelector("dialog")!;
+  finish(whole);
+  await setImmediate();
+  expect(save).toHaveBeenCalledOnce();
+  expect(document.querySelectorAll("dialog[open]")).toHaveLength(1);
+  expect(dialog.open).toBe(true);
+  dialog.close();
+  await vi.waitFor(() => expect(document.querySelector("dialog[open]")?.textContent).toContain("lease.pdf"), { timeout: 10_000 });
+  expect(view.destroy).not.toHaveBeenCalled();
+});
+
+async function phoneWithMarks() {
+  const editor = await openPages();
+  vi.mocked(pdfjsDocumentOf).mockReturnValue(editor.pdf);
+  const { div, page, remove } = await editor.draw();
+  document.body.append(container);
+  const { open, send, view } = bootPhone();
+  vi.mocked(showPages).mockImplementationOnce(({ container, onMarksChange, onEdited }) => {
+    container.append(page.parentElement!);
+    editor.onChange.mockImplementation(onMarksChange);
+    editor.onEdited.mockImplementation(onEdited);
+    return { ...view, marks: editor.marks };
+  });
+  await open("lease.pdf");
+  return { editor, div, remove, send, view };
+}
+
+test.each(["Undo", "Delete"])("%s leaves a drawing protected when the saved draft no longer holds it", async action => {
+  const { editor, div, remove, send, view } = await phoneWithMarks();
+  // Another signature remains on the page and keeps Undo available.
+  await editor.marks.addInView(signature);
+  const original = editor.saved()[0].lines;
+  makeSignature();
+  useDrawing({ keep: false });
+  await setImmediate();
+  div.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 50, clientY: -100 }));
+  await vi.waitFor(() => expect(editor.saved()).toHaveLength(2), { timeout: 10_000 });
+  if (action === "Undo") await editor.marks.undo();
+  else editor.manager.delete();
+  await setImmediate();
+  expect(editor.saved()).toMatchObject([{ lines: original }]);
+  expect(editor.marks.getState().canUndo).toBe(true);
+  saveButton().click();
+  await setImmediate();
+  expect(save).toHaveBeenCalledOnce();
+  const choice = container.querySelector<HTMLButtonElement>(".signature-choice")!;
+  choice.dispatchEvent(new MouseEvent("click", { detail: 1, bubbles: true }));
+  expect(editor.marks.getState().tool?.kind).toBe("ink");
+  send(Promise.resolve(pdfFile("other.pdf")));
+  await setImmediate();
+  expect(view.destroy).not.toHaveBeenCalled();
+  expect(document.querySelector("dialog[open]")?.textContent).toContain("lease.pdf");
+  pressCloseChoice("save");
+  await setImmediate();
+  expect(save).toHaveBeenCalledOnce();
+  expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(false);
+
+  if (action === "Undo") await editor.marks.redo();
+  else await editor.marks.undo();
+  expect(editor.saved()).toHaveLength(2);
+  remove();
+  saveButton().click();
+  await setImmediate();
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(true);
+});
+
+test.each(["page click", "keyboard"])("a queued PDF and Back both ask before discarding a signature until placed by %s", async method => {
+  const { editor, div, send, view } = await phoneWithMarks();
+  makeSignature();
+  send(Promise.resolve(pdfFile("other.pdf")));
+  await setImmediate();
+  useDrawing({ keep: false });
+  await vi.waitFor(() => expect(document.querySelector("dialog[open]")?.textContent).toContain("lease.pdf"), { timeout: 10_000 });
+  expect(editor.marks.getState().tool?.kind).toBe("ink");
+  expect(view.destroy).not.toHaveBeenCalled();
+  pressCloseChoice("save");
+  await setImmediate();
+  expect(save).not.toHaveBeenCalled();
+  expect(view.destroy).not.toHaveBeenCalled();
+  expect(container.querySelector(".reader-problem")?.textContent).toBe(words.fillAndSign.placingSignature);
+  expect(backCancelled()).toBe(true);
+  pressCloseChoice("keep-working");
+  await setImmediate();
+  expect(container.querySelector(".signature-choice")).not.toBeNull();
+  expect(view.destroy).not.toHaveBeenCalled();
+  if (method === "page click") div.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 50, clientY: -100 }));
+  else container.querySelector<HTMLButtonElement>(".signature-choice")!.click();
+  await vi.waitFor(() => expect(editor.saved()).toHaveLength(1), { timeout: 10_000 });
+  expect(container.querySelector<HTMLElement>(".reader-problem")!.hidden).toBe(true);
+  expect(backCancelled()).toBe(true);
+  pressCloseChoice("save");
+  await vi.waitFor(() => expect(view.destroy).toHaveBeenCalledOnce(), { timeout: 10_000 });
+  expect(save).toHaveBeenCalledOnce();
+});
+
+test.each(["Open", "Back"])("a dialog opened while %s waits for a save keeps its PDF", async action => {
+  const { open, send, pdf, view } = bootPhone();
+  await open("lease.pdf");
+  let finish!: (copy: SavedCopy) => void;
+  pdf.saveCopy.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  saveButton().click();
+  if (action === "Open") send(Promise.resolve(pdfFile("other.pdf")));
+  else expect(backCancelled()).toBe(true);
+  await setImmediate();
+  makeSignature();
+  const dialog = document.querySelector("dialog")!;
+  expect(dialog.open).toBe(true);
+  finish(whole);
+  await setImmediate();
+  expect(save).toHaveBeenCalledOnce();
+  expect(view.destroy).not.toHaveBeenCalled();
+  dialog.close();
+  if (action === "Open") {
+    await vi.waitFor(() => expect(container.querySelector(".document-filename")?.textContent).toBe("other.pdf"), { timeout: 10_000 });
+  }
+});
+
+test.each(["header", "contents"])("an unreadable file's %s leaves the original PDF open", async part => {
+  const { open, send, view } = bootPhone();
+  await open("lease.pdf");
+  const unreadable = pdfFile("gone.pdf");
+  const header = unreadable.slice();
+  vi.spyOn(unreadable, "slice").mockReturnValue(header);
+  vi.spyOn(part === "header" ? header : unreadable, "arrayBuffer").mockRejectedValue(new DOMException("Gone", "NotFoundError"));
+  send(Promise.resolve(unreadable));
+  await setImmediate();
+  expect(view.destroy).not.toHaveBeenCalled();
+  expect(container.querySelector(".reader-problem:not([hidden])")?.textContent).toBe(words.reader.openFailed);
+  expect(container.querySelector(".document-filename")?.textContent).toBe("lease.pdf");
+});
+
+test("only the last file opens after a password question, even when the first file arrives late", async () => {
+  const { send } = bootPhone();
+  vi.mocked(openPdfDocument).mockImplementation(async ({ bytes }) => {
+    if (new TextDecoder().decode(bytes).includes("locked")) throw new PdfPasswordRequiredError();
+    return fakeDocument();
+  });
+  send(Promise.resolve(new File(["%PDF-1.7 locked"], "locked.pdf")));
+  await vi.waitFor(() => expect(document.querySelector("dialog input[type=password]")).not.toBeNull(), { timeout: 10_000 });
+  let finish!: (file: File) => void;
+  send(new Promise(resolve => { finish = resolve; }));
+  send(Promise.resolve(pdfFile("last.pdf")));
+  finish(pdfFile("earlier.pdf"));
+  await setImmediate();
+  expect(openPdfDocument).toHaveBeenCalledOnce();
+  document.querySelector("dialog")!.close();
+  await vi.waitFor(() => expect(container.querySelector(".document-filename")?.textContent).toBe("last.pdf"), { timeout: 10_000 });
+  expect(showPages).toHaveBeenCalledOnce();
+});
+
+test("a late phone read cannot reopen a PDF after Back or after teardown", async () => {
+  const { open, send, shell } = bootPhone();
+  await open("lease.pdf");
+  let finish!: (file: File) => void;
+  send(new Promise(resolve => { finish = resolve; }));
+  expect(backCancelled()).toBe(true);
+  finish(pdfFile("late.pdf"));
+  await setImmediate();
+  expect(container.querySelector<HTMLElement>(".shell-start")!.hidden).toBe(false);
+  shell.destroy();
+  send(Promise.resolve(pdfFile("later.pdf")));
+  await setImmediate();
+  expect(openPdfDocument).toHaveBeenCalledOnce();
+});
+
+test("a phone read failure is shown at the picker or over the unchanged pages, as is a false PDF", async () => {
+  const { send, open, view } = bootPhone();
+  const fail = () => send(Promise.reject(new Error("private name")));
+  fail();
+  await vi.waitFor(() => expect(container.querySelector(".drop-error:not([hidden])")?.textContent).toBe(words.reader.openFailed));
+  await open("lease.pdf");
+  const pages = container.querySelector(".reader-pages");
+  const problem = () => container.querySelector(".reader-problem:not([hidden])")?.textContent;
+  fail();
+  await vi.waitFor(() => expect(problem()).toBe(words.reader.openFailed));
+  send(Promise.resolve(new File(["text"], "fake.pdf", { type: "application/pdf" })));
+  await vi.waitFor(() => expect(problem()).toBe(words.start.notPdfError), { timeout: 10_000 });
+  expect(container.querySelector(".reader-pages")).toBe(pages);
+  expect(view.destroy).not.toHaveBeenCalled();
+});
 
 test("Rule: an opened PDF shows its pages with working page and zoom controls", async () => {
   const view = fakeView();
@@ -314,7 +717,7 @@ test("Rule: changes that aren't in a file yet are lost only when the person says
   const reader = makeReader();
   const answer = (choice: CloseAnswer) => {
     const asked = reader.mayClose();
-    [...document.querySelectorAll<HTMLButtonElement>("dialog button")].find(({ textContent }) => textContent === words.reader.close.choices[choice])!.click();
+    pressCloseChoice(choice);
     return asked;
   };
   expect(await reader.mayClose()).toBe(true);
@@ -385,24 +788,23 @@ test("Rule: Save and close asks again about what was changed meanwhile, and two 
   vi.mocked(openPdfDocument).mockResolvedValue(pdf);
   const reader = makeReader();
   await reader.open(pdfFile());
-  const press = (choice: CloseAnswer) => [...document.querySelectorAll<HTMLButtonElement>("dialog button")].find(({ textContent }) => textContent === words.reader.close.choices[choice])!.click();
   let finishSaving!: (copy: SavedCopy) => void;
   pdf.saveCopy.mockImplementationOnce(() => new Promise((resolve) => { finishSaving = resolve; }));
   view.edit();
   const asked = [reader.mayClose(), reader.mayClose()];
   expect(document.querySelectorAll("dialog")).toHaveLength(1);
-  press("save");
+  pressCloseChoice("save");
   await vi.waitFor(() => expect(pdf.saveCopy).toHaveBeenCalledTimes(1));
   view.edit();
   asked.push(reader.mayClose());
   expect(document.querySelector("dialog")).toBeNull();
   finishSaving(whole);
   await vi.waitFor(() => expect(document.querySelector("dialog")).not.toBeNull());
-  press("keep-working");
+  pressCloseChoice("keep-working");
   expect(await Promise.all(asked)).toEqual([false, false, false]);
 
   const later = reader.mayClose();
-  press("save");
+  pressCloseChoice("save");
   expect(await later).toBe(true);
   expect(save).toHaveBeenCalledTimes(2);
 });
@@ -419,7 +821,7 @@ test.each([
   await reader.open(pdfFile());
   view.edit();
   const asked = reader.mayClose();
-  [...document.querySelectorAll<HTMLButtonElement>("dialog button")].find(({ textContent }) => textContent === words.reader.close.choices.save)!.click();
+  pressCloseChoice("save");
   expect(await asked).toBe(false);
   expect(container.querySelector('[role="alert"]')!.textContent).toBe(problem);
   // Another copy would be the same.

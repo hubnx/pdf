@@ -51,7 +51,9 @@ function mount(initialRecent: RecentFileEntry[] = []) {
   const shell = mountAppShell({
     container,
     recentFiles,
-    onOpenFile,
+    mayClose: async () => true,
+    onOpenFile: file => onOpenFile(file),
+    onDocumentProblem: vi.fn(),
     onOpenRecent,
     onBackToStart: () => shell.showStart(),
     onThemeChange,
@@ -121,6 +123,7 @@ test("Back keeps the answers in the open PDF until the person confirms closing i
   const answer = document.createElement("input");
   const close = vi.fn(() => answer.remove());
   vi.spyOn(reader, "createReader").mockImplementation(({ container }) => ({
+    showProblem: vi.fn(),
     async mayClose() {
       return !answer.value || await askBeforeClosing({ ownerDocument: document, fileName: "form.pdf" }) === "close";
     },
@@ -175,7 +178,7 @@ test.each(["before Back", "after Back"])("the first PDF recorded %s reveals Rece
   const container = document.createElement("div");
   document.body.append(container);
   const storage = fakeStorage();
-  vi.spyOn(reader, "createReader").mockReturnValue({ mayClose: async () => true, open: async () => ({ status: "open" }), close: vi.fn() });
+  vi.spyOn(reader, "createReader").mockReturnValue({ open: async () => ({ status: "open" }), mayClose: async () => true, showProblem: vi.fn(), close: vi.fn() });
   let waitingForLock = false;
   let release!: () => void;
   const unlocked = new Promise<void>((resolve) => { release = resolve; });
@@ -286,7 +289,7 @@ test.each([320, 639, 640])("the header fits a long filename at %i px and hides t
   expect(getComputedStyle(link).display).toBe("inline-flex");
 });
 
-test("the footer links and theme choice are available only on the start screen", () => {
+test("the footer links and theme choice are available only on the start screen", async () => {
   const { container, shell } = mount();
   const footer = container.querySelector("footer")!;
   expect(footer.hidden).toBe(false);
@@ -303,7 +306,7 @@ test("the footer links and theme choice are available only on the start screen",
   expect(footer.hidden).toBe(true);
   expect(container.querySelector("header select")).toBeNull();
   container.querySelector<HTMLButtonElement>("header button")!.click();
-  expect(footer.hidden).toBe(false);
+  await vi.waitFor(() => expect(footer.hidden).toBe(false));
 });
 
 test("the reader mounts its tools in the only panel, with no tabs", () => {
@@ -345,10 +348,14 @@ test("Rule: non-PDF drops are refused with a plain message while valid PDFs, cal
 
   const unreadable = fixtureFile("moved.pdf");
   vi.spyOn(unreadable, "slice").mockImplementation(() => { throw new DOMException("Gone", "NotFoundError"); });
-  for (const file of [fixtureFile("scan", "application/octet-stream"), unreadable]) {
-    dispatchDrop(dropZone, file);
-    await vi.waitFor(() => expect(onOpenFile).toHaveBeenLastCalledWith(file), { timeout: 10_000 });
-  }
+  dispatchDrop(dropZone, unreadable);
+  await vi.waitFor(() => expect(dropError.textContent).toBe(words.reader.openFailed), { timeout: 10_000 });
+  expect(dropError.hidden).toBe(false);
+  expect(onOpenFile).not.toHaveBeenCalled();
+
+  const scan = fixtureFile("scan", "application/octet-stream");
+  dispatchDrop(dropZone, scan);
+  await vi.waitFor(() => expect(onOpenFile).toHaveBeenLastCalledWith(scan), { timeout: 10_000 });
 
   const untypedPdf = fixtureFile("dropped.pdf", "");
   dropZone.dispatchEvent(new Event("dragenter", { bubbles: true, cancelable: true }));
@@ -380,7 +387,7 @@ test("Rule: non-PDF drops are refused with a plain message while valid PDFs, cal
   shell.showDocument({ fileName: "sample.pdf" });
   expect(container.querySelector(".document-filename")?.textContent).toBe("sample.pdf");
   container.querySelector<HTMLButtonElement>(".button-secondary")?.click();
-  expect(container.querySelector<HTMLElement>(".shell-start")?.hidden).toBe(false);
+  await vi.waitFor(() => expect(container.querySelector<HTMLElement>(".shell-start")?.hidden).toBe(false));
 
   shell.destroy();
   activeShell = null;
@@ -457,6 +464,7 @@ test("Rule: a recent entry asks for its file again, since the app keeps no copy,
   const container = document.createElement("div");
   document.body.append(container);
   const openFile = vi.spyOn(reader, "createReader").mockReturnValue({
+    showProblem: vi.fn(),
     mayClose: vi.fn(async () => true),
     open: vi.fn()
       .mockResolvedValueOnce({ status: "failed", message: "This PDF couldn't be opened." })
@@ -499,7 +507,7 @@ test("Rule: a recent entry asks for its file again, since the app keeps no copy,
 test("Rule: a PDF the person keeps working on stays, whether they went back to the start or chose another file", async () => {
   const container = document.createElement("div");
   document.body.append(container);
-  const fakeReader = { mayClose: vi.fn(async () => true), open: vi.fn(async () => ({ status: "open" as const })), close: vi.fn() };
+  const fakeReader = { mayClose: vi.fn(async () => true), open: vi.fn(async () => ({ status: "open" as const })), showProblem: vi.fn(), close: vi.fn() };
   vi.spyOn(reader, "createReader").mockReturnValue(fakeReader);
   activeShell = bootApp({ container, browserWindow: { document, matchMedia: window.matchMedia.bind(window), localStorage: fakeStorage() } });
   const dropZone = container.querySelector<HTMLElement>(".drop-zone")!;
