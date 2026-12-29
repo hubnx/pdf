@@ -42,6 +42,11 @@ export const words = Object.freeze({
       const more = others.length > 0 ? [`${missing.length - 5} more on ${others.length > 1 ? "pages" : "page"} ${others.join(", ")}`] : [];
       return `This PDF can't keep everything you see here. The copy you just downloaded is missing: ${[...named, ...more].join(", ")}. Check it before you send it.`;
     },
+    close: Object.freeze({
+      title: "Download your changes first?",
+      prompt: (fileName: string) => `What you added to ${fileName} isn't in a file yet. If you close it now, that's lost.`,
+      choices: Object.freeze({ "keep-working": "Keep working", close: "Close without downloading", download: "Download and close" }),
+    }),
     password: Object.freeze({
       title: "This PDF needs a password",
       prompt: (fileName: string) => `Enter the password for ${fileName}.`,

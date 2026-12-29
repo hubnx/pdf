@@ -22,10 +22,10 @@ test("Rule: a link shows its whole address and the site it really goes to, and o
   expect(document.querySelector("dialog")).toBeNull();
 });
 
-test("Rule: an email address names who it writes to", () => {
+test("Rule: an email address names who it writes to, and never takes the PDF's place, as a mail program on the web would", () => {
   const dialog = ask("mailto:help@example.com?subject=Lease")!;
   expect(dialog.querySelector("h2")!.textContent).toBe(words.reader.link.emailTitle("help@example.com"));
-  expect(dialog.querySelector("a")!.hasAttribute("target")).toBe(false);
+  expect(dialog.querySelector("a")!.target).toBe("_blank");
 });
 
 test("Rule: an email address also names everyone in copy", () => {

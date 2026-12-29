@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import type { SavedCopy } from "../document/checked-copy.ts";
 import { InvalidPdfError, PdfPasswordRequiredError } from "../document/pdf-errors.ts";
 import { DEFAULT_MAX_PDF_BYTES, openPdfDocument, type LoadedPdfDocument } from "../document/pdf-loader.ts";
 import { startDownload } from "../local-download/download.ts";
 import { showPages, type PageViewState } from "../viewer/page-view.ts";
 import { words } from "../words.ts";
+import type { CloseAnswer } from "./close-dialog.ts";
 import { createReader } from "./reader.ts";
 
 // pdf.js's viewer needs a real layout, so the browser check covers it; these tests cover what the reader does around it.
@@ -31,17 +32,22 @@ function fakeView() {
   const state: PageViewState = { currentPage: 1, zoom: 1 };
   let report: (state: PageViewState) => void = () => {};
   const view = {
+    /** What the person does on the pages. */
+    edit: () => {},
     pageCount: 3,
     getState: () => state,
     goToPage: vi.fn((page: number) => { state.currentPage = page; report(state); }),
     setZoom: vi.fn((zoom: unknown) => { if (typeof zoom === "number") state.zoom = zoom; report(state); }),
     focus: vi.fn(),
-    marks: { getState: () => ({ tool: null, canUndo: false, canRedo: false }), setTool: vi.fn(), addInView: vi.fn(), restyleSelected: vi.fn(), undo: vi.fn(), redo: vi.fn() },
+    marks: { getState: () => ({ tool: null, canUndo: false, canRedo: false }), setTool: vi.fn(), addInView: vi.fn(), restyleSelected: vi.fn(), undo: vi.fn(), redo: vi.fn(), finishEditing: vi.fn() },
     destroy: vi.fn(),
   };
-  vi.mocked(showPages).mockImplementation(({ onChange }) => { report = onChange; onChange(state); return view; });
+  vi.mocked(showPages).mockImplementation(({ onChange, onEdited }) => { report = onChange; view.edit = onEdited; onChange(state); return view; });
   return view;
 }
+
+const whole: SavedCopy = { bytes: new Uint8Array([1]), missing: [] };
+const partial: SavedCopy = { bytes: new Uint8Array([2]), missing: [{ pageNumber: 1, field: "City" }] };
 
 let container: HTMLElement;
 let fillAndSign: HTMLElement;
@@ -51,7 +57,12 @@ beforeEach(() => {
   document.body.append(container, fillAndSign);
 });
 const signatures = { list: () => [], keep: async () => null, remove: async () => true };
-const makeReader = () => createReader({ container, fillAndSign, signatures, now: () => new Date(2026, 11, 21) });
+function makeReader() {
+  const reader = createReader({ container, fillAndSign, signatures, now: () => new Date(2026, 11, 21) });
+  // It asks before the window closes for as long as its PDF is open.
+  onTestFinished(() => reader.close());
+  return reader;
+}
 afterEach(() => {
   document.body.replaceChildren();
   vi.resetAllMocks();
@@ -251,6 +262,24 @@ test("Rule: a copy that doesn't hold everything is still handed over, and the pe
   expect(problem.hidden).toBe(true);
 });
 
+test("Rule: Download first ends the typing on a page, so its last words are in the copy and not a change since", async () => {
+  const view = fakeView();
+  const { marks } = view;
+  const pdf = fakeDocument();
+  vi.mocked(openPdfDocument).mockResolvedValue(pdf);
+  const reader = makeReader();
+  await reader.open(pdfFile());
+  marks.finishEditing.mockImplementationOnce(() => { expect(pdf.saveCopy).not.toHaveBeenCalled(); view.edit(); });
+  downloadButton().click();
+  expect(marks.finishEditing).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(startDownload).toHaveBeenCalledTimes(1));
+  expect(await reader.mayClose()).toBe(true);
+  // A move by keys that pdf.js hasn't told of yet.
+  marks.finishEditing.mockImplementationOnce(() => view.edit());
+  void reader.mayClose();
+  expect(document.querySelector("dialog")).not.toBeNull();
+});
+
 test("Rule: a PDF with a damaged page says at once that no copy can be made of it, and says so again when Download fails", async () => {
   fakeView();
   const pdf = fakeDocument();
@@ -265,4 +294,163 @@ test("Rule: a PDF with a damaged page says at once that no copy can be made of i
   downloadButton().click();
   expect(problem.hidden).toBe(true);
   await says();
+});
+
+test("Rule: changes that aren't in a file yet are lost only when the person says so", async () => {
+  const view = fakeView();
+  const pdf = fakeDocument();
+  vi.mocked(openPdfDocument).mockResolvedValue(pdf);
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const reader = makeReader();
+  const answer = (choice: CloseAnswer) => {
+    const asked = reader.mayClose();
+    [...document.querySelectorAll<HTMLButtonElement>("dialog button")].find(({ textContent }) => textContent === words.reader.close.choices[choice])!.click();
+    return asked;
+  };
+  expect(await reader.mayClose()).toBe(true);
+  await reader.open(pdfFile());
+  expect(await reader.mayClose()).toBe(true);
+
+  view.edit();
+  expect(await answer("keep-working")).toBe(false);
+  const escaped = reader.mayClose();
+  expect(document.querySelector("dialog")!.textContent).toContain("lease.pdf");
+  document.querySelector("dialog")!.close();
+  expect(await escaped).toBe(false);
+  expect(await answer("close")).toBe(true);
+  expect(pdf.saveCopy).not.toHaveBeenCalled();
+
+  pdf.saveCopy.mockRejectedValueOnce(new Error("no memory"));
+  expect(await answer("download")).toBe(false);
+  expect(container.querySelector<HTMLElement>('[role="alert"]')!.hidden).toBe(false);
+  expect(await answer("download")).toBe(true);
+  expect(startDownload).toHaveBeenCalledTimes(1);
+  // They are in a file now.
+  expect(await reader.mayClose()).toBe(true);
+
+  view.edit();
+  reader.close();
+  // The next PDF isn't asked about the last one's changes.
+  expect(await reader.mayClose()).toBe(true);
+});
+
+test("Rule: the browser asks before a tab with such changes closes or reloads, even when they came during a download", async () => {
+  const view = fakeView();
+  const pdf = fakeDocument();
+  vi.mocked(openPdfDocument).mockResolvedValue(pdf);
+  const reader = makeReader();
+  await reader.open(pdfFile());
+  const asks = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+  expect(asks()).toBe(false);
+  view.edit();
+  expect(asks()).toBe(true);
+
+  let finishSaving!: (copy: SavedCopy) => void;
+  pdf.saveCopy.mockImplementationOnce(() => new Promise((resolve) => { finishSaving = resolve; }));
+  downloadButton().click();
+  view.edit();
+  finishSaving(whole);
+  await vi.waitFor(() => expect(startDownload).toHaveBeenCalledTimes(1), { timeout: 10_000 });
+  expect(asks()).toBe(true);
+  downloadButton().click();
+  await vi.waitFor(() => expect(asks()).toBe(false), { timeout: 10_000 });
+  // Another copy of the same, not handed over yet.
+  pdf.saveCopy.mockImplementationOnce(() => new Promise((resolve) => { finishSaving = resolve; }));
+  downloadButton().click();
+  expect(asks()).toBe(true);
+  finishSaving(whole);
+  await vi.waitFor(() => expect(asks()).toBe(false), { timeout: 10_000 });
+
+  view.edit();
+  reader.close();
+  expect(asks()).toBe(false);
+});
+
+test("Rule: Download and close asks again about what was changed meanwhile, and two requests to close are one question", async () => {
+  const view = fakeView();
+  const pdf = fakeDocument();
+  vi.mocked(openPdfDocument).mockResolvedValue(pdf);
+  const reader = makeReader();
+  await reader.open(pdfFile());
+  const press = (choice: CloseAnswer) => [...document.querySelectorAll<HTMLButtonElement>("dialog button")].find(({ textContent }) => textContent === words.reader.close.choices[choice])!.click();
+  let finishSaving!: (copy: SavedCopy) => void;
+  pdf.saveCopy.mockImplementationOnce(() => new Promise((resolve) => { finishSaving = resolve; }));
+  view.edit();
+  const asked = [reader.mayClose(), reader.mayClose()];
+  expect(document.querySelectorAll("dialog")).toHaveLength(1);
+  press("download");
+  await vi.waitFor(() => expect(pdf.saveCopy).toHaveBeenCalledTimes(1));
+  view.edit();
+  asked.push(reader.mayClose());
+  expect(document.querySelector("dialog")).toBeNull();
+  finishSaving(whole);
+  await vi.waitFor(() => expect(document.querySelector("dialog")).not.toBeNull());
+  press("keep-working");
+  expect(await Promise.all(asked)).toEqual([false, false, false]);
+
+  const later = reader.mayClose();
+  press("download");
+  expect(await later).toBe(true);
+  expect(startDownload).toHaveBeenCalledTimes(2);
+});
+
+test("Rule: a copy that can't hold everything keeps the PDF open to say so, once", async () => {
+  const view = fakeView();
+  const pdf = fakeDocument();
+  pdf.saveCopy.mockResolvedValue(partial);
+  vi.mocked(openPdfDocument).mockResolvedValue(pdf);
+  const reader = makeReader();
+  await reader.open(pdfFile());
+  view.edit();
+  const asked = reader.mayClose();
+  [...document.querySelectorAll<HTMLButtonElement>("dialog button")].find(({ textContent }) => textContent === words.reader.close.choices.download)!.click();
+  expect(await asked).toBe(false);
+  expect(container.querySelector('[role="alert"]')!.textContent).toBe(words.reader.missingFromCopy(partial.missing));
+  // Another copy would miss the same.
+  expect(await reader.mayClose()).toBe(true);
+});
+
+test("Rule: closing waits for the copy that is being made, and stays when something is wrong with it", async () => {
+  const view = fakeView();
+  const pdf = fakeDocument();
+  vi.mocked(openPdfDocument).mockResolvedValue(pdf);
+  const reader = makeReader();
+  await reader.open(pdfFile());
+  for (const copy of [partial, whole]) {
+    let finishSaving!: (copy: SavedCopy) => void;
+    pdf.saveCopy.mockImplementationOnce(() => new Promise((resolve) => { finishSaving = resolve; }));
+    view.edit();
+    downloadButton().click();
+    const asked = reader.mayClose();
+    expect(document.querySelector("dialog")).toBeNull();
+    expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(false);
+    finishSaving(copy);
+    expect(await asked).toBe(copy === whole);
+  }
+  expect(document.querySelector("dialog")).toBeNull();
+});
+
+test("Rule: two copies are never made at once, and closing waits for all of them", async () => {
+  const view = fakeView();
+  const pdf = fakeDocument();
+  const finish: ((copy: SavedCopy) => void)[] = [];
+  pdf.saveCopy.mockImplementation(() => new Promise((resolve) => { finish.push(resolve); }));
+  vi.mocked(openPdfDocument).mockResolvedValue(pdf);
+  const reader = makeReader();
+  await reader.open(pdfFile());
+  view.edit();
+  downloadButton().click();
+  const asked = reader.mayClose();
+  // This change is only in the second copy.
+  view.edit();
+  for (const started of [1, 2]) {
+    downloadButton().click();
+    expect(finish).toHaveLength(started);
+    finish.at(-1)!(whole);
+    await vi.waitFor(() => expect(finish).toHaveLength(started + 1));
+    expect(document.querySelector("dialog")).toBeNull();
+  }
+  finish.at(-1)!(partial);
+  expect(await asked).toBe(false);
+  expect(startDownload).toHaveBeenCalledTimes(3);
 });

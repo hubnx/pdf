@@ -61,12 +61,18 @@ export function bootApp(options?: { container?: HTMLElement; browserWindow?: App
   });
 
   const openFile = async (file: File) => {
+    if (!await reader.mayClose()) return;
     mounted.showDocument({ fileName: file.name });
     const result = await reader.open(file);
     if (result.status === "failed") mounted.showStart({ message: result.message });
     if (result.status === "cancelled") mounted.showStart();
     if (result.status !== "open") return;
     await recentFiles.record({ id: `${file.name}:${file.size}:${file.lastModified}`, name: file.name, openedAtIso: now().toISOString(), sizeBytes: file.size });
+  };
+  const backToStart = async () => {
+    if (!await reader.mayClose()) return;
+    reader.close();
+    mounted.showStart();
   };
   const mounted = mountAppShell({
     container,
@@ -76,7 +82,7 @@ export function bootApp(options?: { container?: HTMLElement; browserWindow?: App
     onOpenFile: (file) => { void openFile(file); },
     // A browser gives no way back to a file by its name, so the person picks it again.
     onOpenRecent: (entry) => { mounted.showStart({ message: words.start.chooseAgain(entry.name) }); mounted.chooseFile(); },
-    onCloseDocument: () => reader.close(),
+    onBackToStart: () => { void backToStart(); },
   });
   const reader = createReader({
     container: mounted.getViewportElement(),

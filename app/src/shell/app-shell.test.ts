@@ -51,6 +51,7 @@ function mount(initialRecent: RecentFileEntry[] = []) {
     recentFiles,
     onOpenFile,
     onOpenRecent,
+    onBackToStart: () => shell.showStart(),
     onThemeChange,
     initialThemePreference: "light",
   });
@@ -293,6 +294,7 @@ test("Rule: a recent entry asks for its file again, since the app keeps no copy,
   const container = document.createElement("div");
   document.body.append(container);
   const openFile = vi.spyOn(reader, "createReader").mockReturnValue({
+    mayClose: vi.fn(async () => true),
     open: vi.fn()
       .mockResolvedValueOnce({ status: "failed", message: "This PDF couldn't be opened." })
       .mockResolvedValueOnce({ status: "open" }),
@@ -327,5 +329,27 @@ test("Rule: a recent entry asks for its file again, since the app keeps no copy,
   expect(container.querySelector(".document-filename")?.textContent).toBe("older.pdf");
 
   container.querySelector<HTMLButtonElement>(".button-secondary")?.click();
-  expect(openFile.mock.results[0]?.value.close).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(openFile.mock.results[0]?.value.close).toHaveBeenCalledTimes(1), { timeout: 10_000 });
+  expect(container.querySelector<HTMLElement>(".shell-start")?.hidden).toBe(false);
+});
+
+test("Rule: a PDF the person keeps working on stays, whether they went back to the start or chose another file", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const fakeReader = { mayClose: vi.fn(async () => true), open: vi.fn(async () => ({ status: "open" as const })), close: vi.fn() };
+  vi.spyOn(reader, "createReader").mockReturnValue(fakeReader);
+  activeShell = bootApp({ container, browserWindow: { document, matchMedia: window.matchMedia.bind(window), localStorage: fakeStorage() } });
+  const dropZone = container.querySelector<HTMLElement>(".drop-zone")!;
+  dispatchDrop(dropZone, fixtureFile("lease.pdf"));
+  await vi.waitFor(() => expect(fakeReader.open).toHaveBeenCalledTimes(1), { timeout: 10_000 });
+
+  fakeReader.mayClose.mockResolvedValue(false);
+  container.querySelector<HTMLButtonElement>(".button-secondary")!.click();
+  dispatchDrop(dropZone, fixtureFile("other.pdf"));
+  await vi.waitFor(() => expect(fakeReader.mayClose).toHaveBeenCalledTimes(3), { timeout: 10_000 });
+  await Promise.resolve();
+  expect(container.querySelector<HTMLElement>(".shell-start")!.hidden).toBe(true);
+  expect(container.querySelector(".document-filename")!.textContent).toBe("lease.pdf");
+  expect(fakeReader.open).toHaveBeenCalledTimes(1);
+  expect(fakeReader.close).not.toHaveBeenCalled();
 });

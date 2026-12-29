@@ -22,8 +22,9 @@ export function askBeforeOpeningLink({ ownerDocument, url }: { ownerDocument: Do
   const address = new URL(href);
   const isEmail = address.protocol === "mailto:";
   const cancelButton = element("button", { type: "button", class: "button-secondary" }, words.cancel);
-  // The person clicks the link itself, so the browser opens it and no pop-up blocker gets in the way.
-  const openLink = element("a", { class: "button-primary", href, rel: "noopener noreferrer", ...(isEmail ? {} : { target: "_blank" }) }, text.open);
+  // The person clicks the link itself, so the browser opens it and no pop-up blocker gets in the way. An email goes to a tab of
+  // its own as well: a mail program on the web would take the place of the PDF.
+  const openLink = element("a", { class: "button-primary", href, rel: "noopener noreferrer", target: "_blank" }, text.open);
   const dialog = openDialog({
     ownerDocument, title: isEmail ? text.emailTitle(recipientsOf(address)) : text.title(address.host),
     body: [element("p", { class: "link-address" }, href), element("div", { class: "dialog-actions" }, cancelButton, openLink)],

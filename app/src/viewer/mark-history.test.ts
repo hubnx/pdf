@@ -219,6 +219,35 @@ test("Rule: sizing a mark by keys is a step of its own, also when its Delete but
   expect(await undoSteps()).toBe(2);
 });
 
+test("Rule: a move and a sizing by keys are changes as soon as the app asks, once each, and the mark keeps the keyboard", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => { vi.useRealTimers(); });
+  const { marks, manager, draw, onEdited } = await openPages();
+  await draw();
+  await marks.addInView(tick);
+  await vi.advanceTimersByTimeAsync(10);
+  const [mark] = manager.getEditors(0);
+  onEdited.mockClear();
+  press("ArrowRight");
+  expect(onEdited).not.toHaveBeenCalled();
+  marks.finishEditing();
+  expect(onEdited).toHaveBeenCalledTimes(1);
+
+  press("Enter");
+  press("ArrowRight", { ctrlKey: true });
+  marks.finishEditing();
+  expect(onEdited).toHaveBeenCalledTimes(2);
+  expect(document.activeElement).toBe(mark.div);
+  // Its ink is as wide as its box now, so a copy has it whole.
+  const { rect: [left, , right], paths: { points } } = mark.serialize(true);
+  const across = points.flatMap((line: number[]) => line.filter((_, index) => index % 2 === 0));
+  expect(Math.max(...across) - Math.min(...across)).toBeCloseTo(right - left - mark.serialize(true).thickness, 0);
+
+  await vi.advanceTimersByTimeAsync(1_100);
+  marks.finishEditing();
+  expect(onEdited).toHaveBeenCalledTimes(2);
+});
+
 test("Rule: each new size, look, deletion, retyped and emptied text is one step, and all of them can be taken back and made again", async () => {
   const pages = await openPages();
   const { marks, manager, draw, saved } = pages;

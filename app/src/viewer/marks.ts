@@ -28,6 +28,11 @@ export interface Marks {
   restyleSelected(style: { colour?: string; textSize?: number }): void;
   undo(): Promise<void>;
   redo(): Promise<void>;
+  /**
+   * Ends what the person is doing to a mark by keys, as leaving it does: typing, sizing or moving it. A copy of the PDF has
+   * all of it only then, and pdf.js tells of a move only a second after the last key.
+   */
+  finishEditing(): void;
 }
 
 /** A place on the screen, as a pointer event gives it. */
@@ -42,7 +47,7 @@ function placeOn({ div, viewport }: MarkLayer, { clientX, clientY }: ScreenPlace
   return { x, y };
 }
 
-export function createMarks({ viewer, eventBus, scroller, signal, onChange }: {
+export function createMarks({ viewer, eventBus, scroller, signal, onChange, onEdited }: {
   viewer: PDFViewer;
   eventBus: EventBus;
   /** The element the pages scroll in. */
@@ -50,6 +55,8 @@ export function createMarks({ viewer, eventBus, scroller, signal, onChange }: {
   /** Aborted when the document closes. */
   signal: AbortSignal;
   onChange: (state: MarksState) => void;
+  /** Called after a mark was added, changed or removed. */
+  onEdited: () => void;
 }): Marks {
   let manager: AnnotationEditorUIManager | undefined;
   let history: MarkHistory | undefined;
@@ -59,7 +66,7 @@ export function createMarks({ viewer, eventBus, scroller, signal, onChange }: {
   eventBus.on("annotationeditoruimanager", ({ uiManager }: { uiManager: AnnotationEditorUIManager }) => {
     manager = uiManager;
     adaptEditors(uiManager, { onTextClick: (layer, event) => { if (state.tool?.kind === "text") void placeTool(layer, event); } });
-    history = keepHistory({ manager: uiManager, viewer, scroller, signal, layerOnScreen, onChange: update });
+    history = keepHistory({ manager: uiManager, viewer, scroller, signal, layerOnScreen, onChange: (steps) => { update(steps); onEdited(); } });
     // The person can have chosen a tool while the PDF was still opening.
     if (mode !== AnnotationEditorType.NONE) viewer.annotationEditorMode = { mode };
   }, { signal });
@@ -234,5 +241,9 @@ export function createMarks({ viewer, eventBus, scroller, signal, onChange }: {
     },
     undo: async () => history?.undo(),
     redo: async () => history?.redo(),
+    finishEditing() {
+      manager?.commitOrRemove();
+      history?.settle();
+    },
   };
 }

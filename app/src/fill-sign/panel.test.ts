@@ -41,6 +41,7 @@ beforeEach(() => {
     restyleSelected: vi.fn(),
     undo: vi.fn(),
     redo: vi.fn(),
+    finishEditing: vi.fn(),
   };
   const made = makeFillAndSign({ ownerDocument: document, getMarks: () => marks, signatures, now: () => today });
   made.show(state);

@@ -60,17 +60,20 @@ test("Rule: a mark that was in the PDF when it was opened, like somebody else's 
   expect(render).toHaveBeenCalledWith(expect.objectContaining({ isEditing: false }));
 });
 
-test("Rule: Undo and Redo are there when there is something to undo, and a page that comes back adds no step", async () => {
-  const { marks, draw, saved, undoSteps } = await openPages();
+test("Rule: Undo and Redo are there when there is something to undo, and a page that comes back is no change", async () => {
+  const { marks, draw, saved, undoSteps, onEdited } = await openPages();
   const page = await draw();
   expect(marks.getState()).toMatchObject({ canUndo: false, canRedo: false });
   await marks.addInView(tick);
   await marks.addInView(tick);
   expect(marks.getState()).toMatchObject({ canUndo: true, canRedo: false });
+  expect(onEdited).toHaveBeenCalledTimes(2);
   page.remove();
   await draw();
+  expect(onEdited).toHaveBeenCalledTimes(2);
   expect(saved()).toHaveLength(2);
   expect(await undoSteps()).toBe(2);
+  expect(onEdited).toHaveBeenCalledTimes(4);
   expect(saved()).toHaveLength(0);
   expect(marks.getState()).toMatchObject({ canUndo: false, canRedo: true });
 });
@@ -231,6 +234,34 @@ test("Rule: typed words keep their size in the saved copy, also when their page 
   remove();
   expect(sizes()).toEqual([["Ada", 18, 12], ["Lovelace", 48, 12]]);
   expect(document.querySelectorAll("body > .annotationEditorLayer")).toHaveLength(0);
+});
+
+test("Rule: a copy made while words are being typed has them, and one Undo takes them back", async () => {
+  const { marks, manager, draw, saved } = await openPages();
+  await draw();
+  measureLetters();
+  const values = () => saved().map((copy) => copy?.value);
+  await marks.addInView(text);
+  await settled();
+  const [box] = manager.getEditors(0);
+  // With Caps Lock on, pdf.js doesn't take this for the key that saves.
+  const type = (words: string) => { box.editorDiv.textContent = words; box.editorDiv.dispatchEvent(new KeyboardEvent("keydown", { key: "S", ctrlKey: true, bubbles: true })); };
+  type("ADA");
+  expect(values()).toEqual([""]);
+  marks.finishEditing();
+  expect(values()).toEqual(["ADA"]);
+  await settled();
+  box.editorDiv.blur();
+  box.enterInEditMode();
+  type("ADA L");
+  marks.finishEditing();
+  expect(values()).toEqual(["ADA L"]);
+  await settled();
+  await marks.undo();
+  expect(values()).toEqual(["ADA"]);
+  // Nothing is being typed now.
+  marks.finishEditing();
+  expect(values()).toEqual(["ADA"]);
 });
 
 test("Rule: typed text starts where the person clicks, and opens its box in the middle of the view from the keyboard", async () => {

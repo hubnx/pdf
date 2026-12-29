@@ -75,8 +75,8 @@ export async function openPages(more?: string, whileOpening?: (marks: Marks) => 
       });
     },
   };
-  const onChange = vi.fn();
-  const marks = createMarks({ viewer: viewer as never, eventBus, scroller, signal: listeners.signal, onChange });
+  const [onChange, onEdited] = [vi.fn(), vi.fn()];
+  const marks = createMarks({ viewer: viewer as never, eventBus, scroller, signal: listeners.signal, onChange, onEdited });
   const manager = new AnnotationEditorUIManager(scroller, scroller, null, null, null, null, eventBus, pdf, null, null, false, false, false, null, null, false, false);
   onTestFinished(() => manager.destroy());
   whileOpening?.(marks);
@@ -112,7 +112,7 @@ export async function openPages(more?: string, whileOpening?: (marks: Marks) => 
   }
   const saved = () => [...manager.getEditors(0), ...manager.getEditors(1)].map((editor) => editor.serialize());
   const undoSteps = async () => { let steps = 0; while (marks.getState().canUndo) { await marks.undo(); steps += 1; } return steps; };
-  return { marks, manager, pdf, viewer, eventBus, draw, saved, undoSteps, onChange, close: () => listeners.abort() };
+  return { marks, manager, pdf, viewer, eventBus, draw, saved, undoSteps, onChange, onEdited, close: () => listeners.abort() };
 }
 
 export const middleOf = ([left, bottom, right, top]: number[]) => [(left! + right!) / 2, (bottom! + top!) / 2].map(Math.round);

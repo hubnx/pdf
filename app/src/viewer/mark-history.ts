@@ -8,7 +8,12 @@ import { focusMarks, isOnMark, type MarkCopy, type MarkEditor, type MarkLayer } 
 /** A mark as it was. It stays the same object in every step in which it doesn't change. */
 interface KeptMark { copy: MarkCopy; box: Pick<MarkEditor, "x" | "y" | "width" | "height"> }
 
-export interface MarkHistory { undo(): Promise<void>; redo(): Promise<void> }
+export interface MarkHistory {
+  undo(): Promise<void>;
+  redo(): Promise<void>;
+  /** Ends a sizing by keys, and takes in a move by arrow keys at once: pdf.js tells of it a second after the last one. */
+  settle(): void;
+}
 
 const histories = new WeakMap<AnnotationEditorUIManager, MarkHistory>();
 const { prototype } = AnnotationEditorUIManager;
@@ -50,6 +55,7 @@ export function keepHistory({ manager, viewer, scroller, signal, layerOnScreen, 
   let holder: number | null = null;
   const { ownerDocument } = scroller;
   const isSizedByKeys = () => ownerDocument.activeElement?.matches(".resizer") === true;
+  const endSizing = () => { if (isSizedByKeys()) ownerDocument.activeElement!.closest<HTMLElement>(".annotationEditorLayer > div")!.focus(); };
 
   /** Page by page. */
   function marksNow(): KeptMark[] {
@@ -104,15 +110,18 @@ export function keepHistory({ manager, viewer, scroller, signal, layerOnScreen, 
     marks.delete(editor as unknown as MarkEditor);
     recordAfterwards();
   };
-  // pdf.js tells of a move by arrow keys a second after the last one. Whatever the person does before that is another step.
+  // Whatever the person does before pdf.js tells of a move by arrow keys is another step.
   const recordMove = () => { if (!isAsked) record(); };
   manager.setSelected = (editor) => { recordMove(); setSelected.call(manager, editor); };
   manager.toggleSelected = (editor) => { recordMove(); toggleSelected.call(manager, editor); };
+  function settle(): void {
+    endSizing();
+    record();
+  }
   const { defaultView } = ownerDocument;
   defaultView!.addEventListener("pointerdown", ({ pointerId, button, ctrlKey, target }) => {
     // The keyboard would leave the handle only after this, when the mark is held.
-    if (isSizedByKeys()) (ownerDocument.activeElement as HTMLElement).blur();
-    record();
+    settle();
     // A Mac opens a menu on a click with Ctrl.
     const isHeld = button === 0 && !(ctrlKey && FeatureTest.platform.isMac) && isOnMark(target);
     holder = isHeld ? pointerId : null;
@@ -128,7 +137,7 @@ export function keepHistory({ manager, viewer, scroller, signal, layerOnScreen, 
   }, { signal });
   defaultView!.addEventListener("keydown", (event) => {
     // While one of a mark's handles has the keyboard pdf.js hears only the keys for sizing, and an Undo would do nothing.
-    if (isSizedByKeys() && (event.ctrlKey || event.metaKey) && event.key.length === 1) ownerDocument.activeElement!.closest<HTMLElement>(".annotationEditorLayer > div")!.focus();
+    if ((event.ctrlKey || event.metaKey) && event.key.length === 1) endSizing();
     // A mark that is being dragged or sized has to be let go first.
     if (holder !== null) event.stopPropagation();
     else if (!event.key.startsWith("Arrow") && !takesWords(event.target)) recordMove();
@@ -220,7 +229,7 @@ export function keepHistory({ manager, viewer, scroller, signal, layerOnScreen, 
 
   let going = Promise.resolve();
   const next = (by: 1 | -1) => (going = going.then(() => go(by), () => go(by)));
-  const history = { undo: () => next(-1), redo: () => next(1) };
+  const history = { undo: () => next(-1), redo: () => next(1), settle };
   histories.set(manager, history);
   return history;
 }

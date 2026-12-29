@@ -13,7 +13,8 @@ export interface AppShellOptions {
   recentFiles: RecentFilesStore;
   onOpenFile: (file: File) => void;
   onOpenRecent?: (entry: RecentFileEntry) => void;
-  onCloseDocument?: () => void;
+  /** The person wants to go back to the start; the app decides whether the PDF may close. */
+  onBackToStart: () => void;
   onThemeChange?: (preference: ThemePreference) => void;
   initialThemePreference?: ThemePreference;
 }
@@ -40,7 +41,7 @@ async function isPdfFile(file: File): Promise<boolean> {
 }
 
 export function mountAppShell(options: AppShellOptions): AppShell {
-  const { container, recentFiles, onOpenFile, onOpenRecent, onCloseDocument, onThemeChange } = options;
+  const { container, recentFiles, onOpenFile, onOpenRecent, onBackToStart, onThemeChange } = options;
   const ownerDocument = container.ownerDocument;
   const listeners = new AbortController();
   const { signal } = listeners;
@@ -151,7 +152,7 @@ export function mountAppShell(options: AppShellOptions): AppShell {
     onOpenFile(file);
   }
 
-  backButton.addEventListener("click", () => { onCloseDocument?.(); showStart(); }, { signal });
+  backButton.addEventListener("click", () => onBackToStart(), { signal });
   themeSelect.addEventListener("change", () => onThemeChange?.(themeSelect.value as ThemePreference), { signal });
   const chooseFile = () => fileInput.click();
   openButton.addEventListener("click", chooseFile, { signal });

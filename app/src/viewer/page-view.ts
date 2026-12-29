@@ -44,13 +44,15 @@ class AskingLinkService extends PDFLinkService {
 
 const namedZooms = { automatic: "auto", "fit-width": "page-width", "fit-page": "page-fit" } as const;
 
-export function showPages({ container, document, label, onChange, onMarksChange, onExternalLink }: {
+export function showPages({ container, document, label, onChange, onMarksChange, onEdited, onExternalLink }: {
   container: HTMLElement;
   document: LoadedPdfDocument;
   /** What a screen reader calls the pages. */
   label: string;
   onChange: (state: PageViewState) => void;
   onMarksChange: (state: MarksState) => void;
+  /** Called after the person filled in a field, or added, changed or removed a mark. */
+  onEdited: () => void;
   onExternalLink: (url: string) => void;
 }): PageView {
   const pdf = pdfjsDocumentOf(document);
@@ -78,7 +80,10 @@ export function showPages({ container, document, label, onChange, onMarksChange,
   const getState = () => ({ currentPage: viewer.currentPageNumber, zoom: viewer.currentScale });
   const report = () => onChange(getState());
   const { signal } = listeners;
-  const marks = createMarks({ viewer, eventBus, scroller, signal, onChange: onMarksChange });
+  const marks = createMarks({ viewer, eventBus, scroller, signal, onChange: onMarksChange, onEdited });
+  scroller.addEventListener("input", onEdited, { signal });
+  // pdf.js sends it to each field that a form's own Reset button changes, and to nothing round it.
+  scroller.addEventListener("resetform", onEdited, { capture: true, signal });
   eventBus.on("pagesinit", () => { viewer.currentScaleValue = namedZooms.automatic; report(); }, { signal });
   eventBus.on("pagechanging", report, { signal });
   eventBus.on("scalechanging", report, { signal });
