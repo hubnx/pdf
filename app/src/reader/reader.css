@@ -13,11 +13,12 @@
 .document-viewport:has(> .reader-pages) { display: flex; flex-direction: column; min-height: min-content; padding: 0; overflow: hidden; }
 .document-viewport { --reader-right: var(--hubnx-inset-right); }
 .reader-pages { position: relative; flex: 1; min-height: 8rem; margin-left: var(--hubnx-inset-left); margin-right: var(--reader-right); }
-.page-scroller { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; }
+.page-scroller { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; }
 .page-scroller:focus-visible { outline-offset: calc(-1 * var(--hubnx-focus-ring-width)); }
 
 .reader-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--hubnx-spacing-xs) var(--hubnx-spacing-md); padding: var(--hubnx-spacing-xs) var(--hubnx-spacing-sm); background: var(--hubnx-surface); border-bottom: 1px solid var(--hubnx-border); }
 .tool-group { display: flex; align-items: center; gap: var(--hubnx-spacing-xs); }
+.tool-group, .page-field, .zoom-select { min-width: 0; }
 .tool-button, .page-field, .zoom-select { font: inherit; min-height: 2.75rem; border: 1px solid var(--hubnx-border-strong); border-radius: var(--hubnx-radius-md); background: var(--hubnx-surface-raised); color: var(--hubnx-text-primary); }
 .tool-button { display: grid; place-items: center; min-width: 2.75rem; padding: 0; cursor: pointer; }
 .tool-button:disabled { opacity: 0.45; cursor: default; }

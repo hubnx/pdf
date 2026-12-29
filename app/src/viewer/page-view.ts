@@ -8,11 +8,16 @@ import { words } from "../words.ts";
 import { keepAnswers } from "./fields.ts";
 import { askOnUse } from "./links.ts";
 import { createMarks, type Marks, type MarksState } from "./marks.ts";
+import { pinchPages } from "./pinch.ts";
+
+const namedZooms = { automatic: "auto", "fit-width": "page-width", "fit-page": "page-fit" } as const;
+type NamedZoom = keyof typeof namedZooms;
+const names = Object.keys(namedZooms) as NamedZoom[];
 
 /** A number is a share of the page's real size: 1 is 100%. */
-export type Zoom = "automatic" | "fit-width" | "fit-page" | number;
+export type Zoom = NamedZoom | number;
 
-export interface PageViewState { currentPage: number; zoom: number }
+export interface PageViewState { currentPage: number; zoom: number; namedZoom?: NamedZoom | undefined }
 
 export interface PageView {
   readonly pageCount: number;
@@ -41,8 +46,6 @@ class AskingLinkService extends PDFLinkService {
     askOnUse(link, () => this.#onExternalLink(url));
   }
 }
-
-const namedZooms = { automatic: "auto", "fit-width": "page-width", "fit-page": "page-fit" } as const;
 
 export function showPages({ container, document, label, onChange, onMarksChange, onEdited, onExternalLink }: {
   container: HTMLElement;
@@ -73,13 +76,17 @@ export function showPages({ container, document, label, onChange, onMarksChange,
   const options = {
     container: scroller, viewer: pages, eventBus, linkService, imageResourcesPath: notePicture,
     annotationMode: AnnotationMode.ENABLE_FORMS, abortSignal: listeners.signal,
+    // Otherwise a selected mark takes the pinch for itself and changes size.
+    supportsPinchToZoom: false,
   };
   const viewer = new PDFViewer(options);
   linkService.setViewer(viewer);
 
-  const getState = () => ({ currentPage: viewer.currentPageNumber, zoom: viewer.currentScale });
+  const namedZoom = () => names.find((name) => namedZooms[name] === viewer.currentScaleValue);
+  const getState = () => ({ currentPage: viewer.currentPageNumber, zoom: viewer.currentScale, namedZoom: namedZoom() });
   const report = () => onChange(getState());
   const { signal } = listeners;
+  pinchPages({ viewer, signal, onPinchEnd: report });
   const marks = createMarks({ viewer, eventBus, scroller, signal, onChange: onMarksChange, onEdited });
   scroller.addEventListener("input", onEdited, { signal });
   // pdf.js sends it to each field that a form's own Reset button changes, and to nothing round it.

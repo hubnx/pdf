@@ -4,7 +4,6 @@ import { stepZoom } from "../viewer/zoom.ts";
 import type { PageView, PageViewState, Zoom } from "../viewer/page-view.ts";
 import { words } from "../words.ts";
 
-const namedZooms = ["automatic", "fit-width", "fit-page"] as const;
 const percent = (zoom: number) => `${Math.round(zoom * 100)}%`;
 
 export function makeToolbar({ ownerDocument, pageCount, getView, onShare, onSave }: {
@@ -38,12 +37,11 @@ export function makeToolbar({ ownerDocument, pageCount, getView, onShare, onSave
 
   const exactZoom = element("option", { value: "exact", hidden: true });
   const zoomSelect = element("select", { class: "zoom-select", "aria-label": text.zoom },
-    ...namedZooms.map((zoom) => element("option", { value: zoom }, text.zooms[zoom])), exactZoom);
-  let chosenZoom: Zoom = "automatic";
-  const setZoom = (zoom: Zoom) => { chosenZoom = zoom; getView().setZoom(zoom); };
-  zoomSelect.addEventListener("change", () => setZoom(zoomSelect.value as Zoom));
-  const zoomOut = iconButton("minus", text.zoomOut, () => setZoom(stepZoom({ currentScale: getView().getState().zoom, direction: "out" })));
-  const zoomIn = iconButton("plus", text.zoomIn, () => setZoom(stepZoom({ currentScale: getView().getState().zoom, direction: "in" })));
+    ...Object.entries(text.zooms).map(([value, label]) => element("option", { value }, label)), exactZoom);
+  zoomSelect.addEventListener("change", () => getView().setZoom(zoomSelect.value as Zoom));
+  const step = (direction: "in" | "out") => getView().setZoom(stepZoom({ currentScale: getView().getState().zoom, direction }));
+  const zoomOut = iconButton("minus", text.zoomOut, () => step("out"));
+  const zoomIn = iconButton("plus", text.zoomIn, () => step("in"));
 
   const toolbar = element("div", { class: "reader-toolbar", role: "group", "aria-label": text.toolbar },
     element("div", { class: "tool-group" }, previous, pageField, element("span", { class: "page-count" }, text.pageCount(pageCount)), next),
@@ -60,12 +58,12 @@ export function makeToolbar({ ownerDocument, pageCount, getView, onShare, onSave
 
   return {
     toolbar,
-    show({ currentPage, zoom }: PageViewState) {
+    show({ currentPage, zoom, namedZoom }: PageViewState) {
       if (ownerDocument.activeElement !== pageField) pageField.value = String(currentPage);
       previous.disabled = currentPage <= 1;
       next.disabled = currentPage >= pageCount;
       exactZoom.textContent = percent(zoom);
-      zoomSelect.value = typeof chosenZoom === "number" ? "exact" : chosenZoom;
+      zoomSelect.value = namedZoom ?? "exact";
     },
   };
 }

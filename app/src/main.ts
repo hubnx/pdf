@@ -42,6 +42,9 @@ export function bootApp(options?: {
   const ownerDocument = options?.container?.ownerDocument ?? browserWindow.document;
   const now = options?.now ?? (() => new Date());
   ownerDocument.title = words.appTitle;
+  // Apple leaves the window enlarged after typing in a small field. Elsewhere this would disable browser zoom.
+  const viewport = ownerDocument.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+  if (viewport && CSS.supports("-webkit-touch-callout", "none")) viewport.content += ", maximum-scale=1";
 
   const container = options?.container ?? ownerDocument.getElementById("app");
   if (!container) throw new AppMountError("Expected #app mount container in index.html.");

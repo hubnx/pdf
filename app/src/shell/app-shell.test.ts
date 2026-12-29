@@ -7,6 +7,7 @@ import viteConfig from "../../vite.config.ts";
 import { bootApp } from "../main.ts";
 import { askBeforeClosing } from "../reader/close-dialog.ts";
 import * as reader from "../reader/reader.ts";
+import { makeToolbar } from "../reader/toolbar.ts";
 import { defaultSettings, resetSettings, saveSettings } from "../settings/settings.ts";
 import { words } from "../words.ts";
 import { mountAppShell, type AppShell } from "./app-shell.ts";
@@ -115,6 +116,23 @@ test("Rule: start screen renders words.ts copy, skip link without HTML duplicati
   const inputClick = vi.spyOn(fileInput, "click");
   container.querySelector<HTMLButtonElement>(".button-primary")?.click();
   expect(inputClick).toHaveBeenCalledTimes(1);
+});
+
+test("Rule: only a browser with Apple's touch callout gets maximum-scale at startup", () => {
+  const viewport = document.createElement("meta");
+  viewport.name = "viewport";
+  document.head.append(viewport);
+  const supports = vi.fn();
+  vi.stubGlobal("CSS", { supports });
+  onTestFinished(() => { viewport.remove(); vi.unstubAllGlobals(); });
+  for (const apple of [false, true]) {
+    viewport.content = "width=device-width, initial-scale=1.0";
+    supports.mockReset().mockReturnValue(apple);
+    const shell = bootApp({ container: document.createElement("div") });
+    shell.destroy();
+    expect(supports.mock.calls).toEqual([["-webkit-touch-callout", "none"]]);
+    expect(viewport.content).toBe("width=device-width, initial-scale=1.0" + (apple ? ", maximum-scale=1" : ""));
+  }
 });
 
 test("Back keeps the answers in the open PDF until the person confirms closing it", async () => {
@@ -246,6 +264,17 @@ function styleShell(width: number, height: number) {
   document.head.append(style);
   onTestFinished(() => { style.remove(); viewport.setViewport(original); });
 }
+
+test("at 320px the zoom can shrink and Share and Save can wrap after it", () => {
+  styleShell(320, 460);
+  const { toolbar } = makeToolbar({ ownerDocument: document, pageCount: 20, getView: () => { throw new Error(); }, onSave() {}, onShare() {} });
+  document.body.append(toolbar);
+  const zoom = toolbar.querySelector("select")!;
+  expect(getComputedStyle(toolbar).flexWrap).toBe("wrap");
+  expect(getComputedStyle(zoom.parentElement!).minWidth).toBe("0");
+  expect(getComputedStyle(zoom).minWidth).toBe("0");
+  expect([...toolbar.children].slice(2).map(button => button.textContent)).toEqual(["Share", "Save PDF"]);
+});
 
 test.each([320, 640])("the reader row grows with its contents and reserves space for pages at %i px", (width) => {
   styleShell(width, 460);
