@@ -52,7 +52,7 @@ test("valid PDF bytes open without detaching the caller's buffer, and places are
   const position = [{ num: 3, gen: 0 }, { name: "Fit" }];
   expect(await document.resolveDestination(position)).toEqual({ pageNumber: 1, position });
   for (const nowhere of ["no-such-name", [7, { name: "Fit" }], ["odd"], null]) expect(await document.resolveDestination(nowhere)).toBeNull();
-  expect(hasPdfHeader(await document.saveBytes())).toBe(true);
+  expect(hasPdfHeader((await document.saveCopy()).bytes)).toBe(true);
 });
 
 test("a lowercase Roman page label reaches the caller as i", async ({ onTestFinished }) => {
@@ -126,6 +126,16 @@ test("password failures have typed errors that never echo the password", async (
   await document.destroy();
 });
 
+test("a locked PDF's copy is opened with the same password to check it", async ({ onTestFinished }) => {
+  const document = await openPdfDocument({ bytes: onePagePdf({ encryptionDictionary: encryption }), password: "open-sesame" });
+  onTestFinished(() => document.destroy());
+  const text = { annotationType: 3, color: [0, 0, 0], fontSize: 12, value: "Signed", pageIndex: 0, rect: [10, 100, 90, 120], rotation: 0 };
+  pdfjsDocumentOf(document).annotationStorage.setValue("pdfjs_internal_editor_0", text);
+  const { bytes, missing } = await document.saveCopy();
+  expect(missing).toEqual([]);
+  await expect(openPdfDocument({ bytes })).rejects.toThrow(PdfPasswordRequiredError);
+});
+
 test("unexpected load failures expose only a fixed message", async () => {
   const bytes = encoder.encode("%PDF-1.7\nbroken");
   await expect(openPdfDocument({ bytes, password: "secret" })).rejects.toEqual(new PdfLoadFailedError());
@@ -146,12 +156,13 @@ test("a PDF that claims more pages than the window can hold is too large, though
   await expect(openPdfDocument({ bytes: claims(MAX_PDF_PAGES + 1) })).rejects.toThrow(PdfTooLargeError);
 });
 
-test("a damaged page among good ones is found, since no copy can be made of such a PDF", async ({ onTestFinished }) => {
+test("a damaged page among good ones is found, since no copy with an answer can be made of such a PDF", async ({ onTestFinished }) => {
   for (const { kids, damaged } of [{ kids: "[3 0 R] /Count 1", damaged: null }, { kids: "[3 0 R 9 0 R] /Count 2", damaged: 2 }]) {
     const document = await openPdfDocument({ bytes: onePagePdf({ kids }) });
     onTestFinished(() => document.destroy());
     expect(await document.findDamagedPage()).toBe(damaged);
-    if (damaged) await expect(document.saveBytes()).rejects.toThrow();
+    pdfjsDocumentOf(document).annotationStorage.setValue("5R", { value: "Ada" });
+    if (damaged) await expect(document.saveCopy()).rejects.toThrow();
   }
 });
 

@@ -34,6 +34,14 @@ export const words = Object.freeze({
     downloadFailed: "The filled PDF couldn't be made. Your entries are still here; try again.",
     damagedPage: (page: number) => `Page ${page} of this PDF is damaged. You can read the other pages, but a filled copy can't be made.`,
     cannotSaveField: "This PDF can't save an answer in this field.",
+    cannotReset: "This form's own Reset button doesn't work here yet. To start over, open the PDF again.",
+    missingFromCopy: (missing: readonly { pageNumber: number; field: string | null }[]) => {
+      const named = missing.slice(0, 5).map(({ pageNumber, field }) =>
+        field === null ? `something you added to page ${pageNumber}` : `the answer in “${field}” on page ${pageNumber}`);
+      const others = [...new Set(missing.slice(5).map(({ pageNumber }) => pageNumber))];
+      const more = others.length > 0 ? [`${missing.length - 5} more on ${others.length > 1 ? "pages" : "page"} ${others.join(", ")}`] : [];
+      return `This PDF can't keep everything you see here. The copy you just downloaded is missing: ${[...named, ...more].join(", ")}. Check it before you send it.`;
+    },
     password: Object.freeze({
       title: "This PDF needs a password",
       prompt: (fileName: string) => `Enter the password for ${fileName}.`,

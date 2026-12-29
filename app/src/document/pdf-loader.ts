@@ -2,6 +2,7 @@ import {
   getDocument, GlobalWorkerOptions, isValidExplicitDest, PasswordException, PasswordResponses, VerbosityLevel, version,
   type PDFDocumentProxy,
 } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { saveCheckedCopy, type SavedCopy } from "./checked-copy.ts";
 import {
   InvalidPdfError, PdfIncorrectPasswordError, PdfLoadFailedError, PdfPasswordRequiredError, PdfTooLargeError,
 } from "./pdf-errors.ts";
@@ -29,8 +30,8 @@ export interface LoadedPdfDocument {
   getOutline(): Promise<readonly PdfOutlineNode[]>;
   /** Where a link or a line of the contents leads, or null when the PDF doesn't have that place. */
   resolveDestination(destination: unknown): Promise<PdfPlace | null>;
-  /** Rejects when any page is damaged: pdf.js reads them all to write a copy. */
-  saveBytes(): Promise<Uint8Array>;
+  /** The PDF as it was, or a copy with the answers and marks, checked against them. That fails when any page is damaged: pdf.js reads them all. */
+  saveCopy(): Promise<SavedCopy>;
   /** The number of the first page that can't be read, or null when all of them can. */
   findDamagedPage(): Promise<number | null>;
   destroy(): Promise<void>;
@@ -50,7 +51,8 @@ export function pdfjsDocumentOf(document: LoadedPdfDocument): PDFDocumentProxy {
   return pdf;
 }
 
-function wrapDocument(pdf: PDFDocumentProxy): LoadedPdfDocument {
+/** The password stays in memory while the PDF is open, since a locked PDF's copy is locked too. */
+function wrapDocument({ pdf, password }: { pdf: PDFDocumentProxy; password: string | undefined }): LoadedPdfDocument {
   const pageCount = pdf.numPages;
   const document: LoadedPdfDocument = {
     pageCount,
@@ -65,7 +67,10 @@ function wrapDocument(pdf: PDFDocumentProxy): LoadedPdfDocument {
       const index = typeof page === "number" ? page : await pdf.getPageIndex(page);
       return index >= 0 && index < pageCount ? { pageNumber: index + 1, position } : null;
     },
-    saveBytes: () => pdf.saveDocument(),
+    saveCopy: () => saveCheckedCopy({
+      pdf,
+      reopen: async (bytes) => pdfjsDocumentOf(await openPdfDocument({ bytes, maxBytes: Infinity, ...(password !== undefined && { password }) })),
+    }),
     async findDamagedPage() {
       // pdf.js keeps each page it has read, and its viewer reads the same ones.
       for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
@@ -121,7 +126,7 @@ export async function openPdfDocument({
       await pdf.getPage(1);
       return pdf;
     });
-    return wrapDocument(await Promise.race([opened, stopped]));
+    return wrapDocument({ pdf: await Promise.race([opened, stopped]), password });
   } catch (error) {
     await task?.destroy().catch(() => { throw new PdfLoadFailedError(); });
     if (error instanceof PasswordException) {

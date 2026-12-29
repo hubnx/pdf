@@ -64,6 +64,8 @@ export function createReader({ container, fillAndSign, signatures, now }: {
     // Said before the person fills in a form that can't be saved.
     void document.findDamagedPage().then((damaged) => { if (damaged !== null) showProblem(words.reader.damagedPage(damaged)); });
     const pages = element("div", { class: "reader-pages" });
+    // Sent when the person presses a form's own Reset button: see fields.ts.
+    pages.addEventListener("cannotreset", () => showProblem(words.reader.cannotReset));
     let view: PageView;
     const { toolbar, show: showState } = makeToolbar({
       ownerDocument,
@@ -74,8 +76,9 @@ export function createReader({ container, fillAndSign, signatures, now }: {
     async function download(): Promise<void> {
       showProblem(null);
       try {
-        const bytes = await document.saveBytes();
+        const { bytes, missing } = await document.saveCopy();
         startDownload({ document: ownerDocument, kind: "pdf", bytes, baseName: words.reader.copyName(fileName.replace(/\.pdf$/i, "")) });
+        if (missing.length > 0) showProblem(words.reader.missingFromCopy(missing));
       } catch (error) {
         console.error("pdf.download_failed", error instanceof Error ? error.name : typeof error);
         const damaged = await document.findDamagedPage();

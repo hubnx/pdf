@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { SavedCopy } from "../document/checked-copy.ts";
 import { InvalidPdfError, PdfPasswordRequiredError } from "../document/pdf-errors.ts";
 import { DEFAULT_MAX_PDF_BYTES, openPdfDocument, type LoadedPdfDocument } from "../document/pdf-loader.ts";
 import { startDownload } from "../local-download/download.ts";
@@ -20,10 +21,10 @@ const pdfFile = (name = "lease.pdf") => new File(["%PDF-1.7"], name, { type: "ap
 function fakeDocument(pageCount = 3) {
   return {
     pageCount,
-    saveBytes: vi.fn(async () => new Uint8Array([1, 2, 3])),
+    saveCopy: vi.fn(async (): Promise<SavedCopy> => ({ bytes: new Uint8Array([1, 2, 3]), missing: [] })),
     findDamagedPage: vi.fn(async (): Promise<number | null> => null),
     destroy: vi.fn(async () => {}),
-  } as unknown as LoadedPdfDocument & Record<"saveBytes" | "findDamagedPage" | "destroy", ReturnType<typeof vi.fn>>;
+  } as unknown as LoadedPdfDocument & Record<"saveCopy" | "findDamagedPage" | "destroy", ReturnType<typeof vi.fn>>;
 }
 
 function fakeView() {
@@ -95,6 +96,16 @@ test("Rule: an opened PDF shows its pages with working page and zoom controls", 
   zoomSelect.value = "fit-width";
   zoomSelect.dispatchEvent(new Event("change"));
   expect(view.setZoom).toHaveBeenLastCalledWith("fit-width");
+});
+
+test("Rule: when the person presses a form's own Reset button, the page says that it does nothing yet and how to start over", async () => {
+  fakeView();
+  vi.mocked(openPdfDocument).mockResolvedValue(fakeDocument());
+  await makeReader().open(pdfFile());
+  const problem = container.querySelector<HTMLElement>("[role=alert]")!;
+  expect(problem.hidden).toBe(true);
+  container.querySelector(".reader-pages")!.dispatchEvent(new Event("cannotreset"));
+  expect([problem.hidden, problem.textContent]).toEqual([false, words.reader.cannotReset]);
 });
 
 test("Rule: closing destroys the pages and the document once, and leaves nothing of the PDF on screen", async () => {
@@ -209,7 +220,7 @@ test("Rule: Download hands over the filled copy under its own name, and a failur
     }));
   }, { timeout: 10_000 });
 
-  pdf.saveBytes.mockRejectedValueOnce(new Error("private file text"));
+  pdf.saveCopy.mockRejectedValueOnce(new Error("private file text"));
   downloadButton().click();
   const problem = container.querySelector<HTMLElement>('[role="alert"]')!;
   await vi.waitFor(() => expect(problem.hidden).toBe(false), { timeout: 10_000 });
@@ -218,11 +229,33 @@ test("Rule: Download hands over the filled copy under its own name, and a failur
   expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain("private file text");
 });
 
+test("Rule: a copy that doesn't hold everything is still handed over, and the person hears what is missing until the next try", async () => {
+  fakeView();
+  const pdf = fakeDocument();
+  const missing = ["Name", "Date", "City", "Street", "Phone", "Email", "Fax", "Notes"].map((field, index) => ({ pageNumber: index < 6 ? 2 : 4, field }));
+  pdf.saveCopy.mockResolvedValueOnce({ bytes: new Uint8Array([4]), missing });
+  pdf.saveCopy.mockResolvedValueOnce({ bytes: new Uint8Array([5]), missing: [{ pageNumber: 3, field: null }] });
+  vi.mocked(openPdfDocument).mockResolvedValue(pdf);
+  await makeReader().open(pdfFile());
+  const problem = container.querySelector<HTMLElement>('[role="alert"]')!;
+
+  downloadButton().click();
+  await vi.waitFor(() => expect(problem.textContent).toContain("“Name” on page 2"));
+  expect(problem.textContent).toContain("“Phone” on page 2, 3 more on pages 2, 4.");
+  expect(words.reader.missingFromCopy(missing.slice(0, 6))).toContain("1 more on page 2.");
+  expect(startDownload).toHaveBeenCalledWith(expect.objectContaining({ bytes: new Uint8Array([4]) }));
+  downloadButton().click();
+  await vi.waitFor(() => expect(problem.textContent).toContain("something you added to page 3."));
+  downloadButton().click();
+  await vi.waitFor(() => expect(startDownload).toHaveBeenCalledTimes(3));
+  expect(problem.hidden).toBe(true);
+});
+
 test("Rule: a PDF with a damaged page says at once that no copy can be made of it, and says so again when Download fails", async () => {
   fakeView();
   const pdf = fakeDocument();
   pdf.findDamagedPage.mockResolvedValue(2);
-  pdf.saveBytes.mockRejectedValue(new Error("damaged"));
+  pdf.saveCopy.mockRejectedValue(new Error("damaged"));
   vi.mocked(openPdfDocument).mockResolvedValue(pdf);
   vi.spyOn(console, "error").mockImplementation(() => {});
   await makeReader().open(pdfFile());
