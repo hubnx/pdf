@@ -259,13 +259,21 @@ test.each([
   const { view, draw, scroller } = await pages();
   const layer = await draw();
   await view.marks.setTool(mark);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => { vi.useRealTimers(); });
   pinchOn(layer, scroller, mark === text ? 1 : 2);
-  await settled();
+  await vi.advanceTimersByTimeAsync(10);
+  // With no layout the viewer can't see which page to repaint.
+  if (layer.hidden) await draw();
+  expect(layer.hidden).toBe(false);
   expect(view.getState().zoom).toBe(2.1);
   expect(layer.children).toHaveLength(0);
   expect(view.marks.getState().tool).toBe(mark);
   for (const type of ["pointerdown", "pointerup", "click"]) pointer(layer, type);
-  await settled();
+  await vi.advanceTimersByTimeAsync(10);
+  expect(layer.children).toHaveLength(1);
+  // A delayed repaint can remove the text box while the person is about to type.
+  await vi.advanceTimersByTimeAsync(400);
   expect(layer.children).toHaveLength(1);
 });
 
@@ -300,11 +308,13 @@ test("Rule: a pinch on a mark neither moves it nor selects it", async () => {
   const before = mark.getPDFRect();
   pinchOn(mark.div, scroller);
   expect(mark.getPDFRect()).toEqual(before);
+  await draw();
   await view.marks.addInView(signature);
   const other = manager.firstSelectedEditor;
   pinchOn(mark.div, scroller);
   expect(manager.firstSelectedEditor?.id).toBe(other.id);
   manager.unselectAll();
+  await draw();
   pinchOn(mark.div, scroller);
   expect(manager.hasSelection).toBe(false);
 });

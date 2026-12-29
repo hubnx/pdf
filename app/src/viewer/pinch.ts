@@ -89,7 +89,12 @@ export function pinchPages({ viewer, signal, onPinchEnd }: {
   }, { signal, passive: true });
   let scale = 1;
   new TouchManager({
-    container, signal, onPinchEnd,
+    container, signal,
+    onPinchEnd() {
+      // Finish the pending redraw before the next tap. A later redraw closes an empty text box.
+      if (wasPinch) viewer.refresh();
+      onPinchEnd();
+    },
     onPinchStart() {
       scale = viewer.currentScale;
       wasPinch = true;
