@@ -77,6 +77,9 @@ body {
 }
 @media (width < 640px) {
   .shell-header button:not([hidden]) + .product-link { display: none; }
+  /* A long warning can grow the page row. Leave room for Tools above the home bar. */
+  .side-panel { min-height: calc(2.75rem + 1px + var(--hubnx-inset-bottom)); }
+  .side-panel:has(.tools-toggle[aria-expanded="true"]) { min-height: calc(8rem + var(--hubnx-inset-bottom)); }
 }
 @media (min-width: 640px) {
   .shell-header { --gutter: var(--hubnx-spacing-lg); }

@@ -21,7 +21,7 @@ export interface Reader {
   /** Whether the open PDF may go. With changes that aren't in a file yet, the person decides. */
   mayClose(): Promise<boolean>;
   showProblem(message: string): void;
-  open(file: File, contents?: ArrayBuffer): Promise<OpenResult>;
+  open(file: File, contents?: ArrayBuffer, previousSave?: string | null): Promise<OpenResult>;
   close(): void;
 }
 
@@ -102,21 +102,23 @@ export function createReader({ container, fillAndSign, signatures, now, save, sh
     }
   }
 
-  function makeProblemLine() {
+  function makeProblemLine(previousSave?: string | null) {
     const problem = element("p", { class: "reader-problem", role: "alert", hidden: true });
+    const notice = element("div", { role: "status" });
+    if (previousSave) notice.append(element("div", { class: "reader-note" },
+      element("strong", {}, words.reader.previousPdf), element("div", {}, previousSave)));
     function showProblem(message: string | null): void {
       problem.textContent = message;
       problem.hidden = message === null;
     }
     reportProblem = showProblem;
-    return { problem, showProblem };
+    return { notice, problem, showProblem };
   }
 
   function show({ document, fileName, line }: { document: LoadedPdfDocument; fileName: string; line: ReturnType<typeof makeProblemLine> }): void {
-    const { problem, showProblem } = line;
+    const { notice, problem, showProblem } = line;
     const listeners = new AbortController();
     const { signal } = listeners;
-    const notice = element("div", { role: "status" });
     const note = element("p", { class: "reader-note", role: "status", hidden: true });
     // Said before the person fills in a form that can't be saved.
     void document.findDamagedPage().then((damaged) => { if (damaged !== null) showProblem(words.reader.damagedPage(damaged)); });
@@ -207,7 +209,6 @@ export function createReader({ container, fillAndSign, signatures, now, save, sh
         }
         if (result === "in-downloads") {
           notice.replaceChildren(element("p", { class: "reader-status" }, words.reader.inDownloads));
-          onSaveNotice?.(words.reader.inDownloads);
         }
         // What a copy misses, another would miss too: the person is told, and not asked to save it again.
         savedEdits = saving;
@@ -217,6 +218,7 @@ export function createReader({ container, fillAndSign, signatures, now, save, sh
           note.textContent = words.reader.secondSetLeftOut;
           note.hidden = false;
         }
+        onSaveNotice?.([notice.textContent, note.textContent].filter(Boolean).join(" "));
         return copyProblems.size === 0;
       } catch {
         if (signal.aborted) return false;
@@ -337,13 +339,13 @@ export function createReader({ container, fillAndSign, signatures, now, save, sh
   return {
     mayClose: () => mayClose(),
     showProblem: (message) => reportProblem?.(message),
-    async open(file, contents) {
+    async open(file, contents, previousSave) {
       close();
       const opening = new AbortController();
       const { signal } = opening;
       closeCurrent = () => opening.abort();
-      const line = makeProblemLine();
-      container.replaceChildren(element("p", { class: "reader-status", role: "status" }, words.reader.opening), line.problem);
+      const line = makeProblemLine(previousSave);
+      container.replaceChildren(element("p", { class: "reader-status", role: "status" }, words.reader.opening), line.notice, line.problem);
       let document: LoadedPdfDocument | null = null;
       try {
         document = await load({ file, contents, signal });

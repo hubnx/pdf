@@ -42,6 +42,7 @@ export const words = Object.freeze({
     shareReady: "Your PDF is ready",
     shareFailed: "The PDF couldn't be shared. Save it instead.",
     inDownloads: "Saved with your phone's downloads.",
+    previousPdf: "Previous PDF",
     copyName: (name: string) => `${name} (filled)`,
     saveFailed: "The filled PDF couldn't be made. Your entries are still here; try again.",
     damagedPage: (page: number) => `Page ${page} of this PDF is damaged. You can read the other pages, but a filled copy can't be made.`,

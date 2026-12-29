@@ -1110,3 +1110,26 @@ test("Rule: after Save and close the phone's save notice is still visible on the
   await saveAndCloseInApp({ save: async () => "in-downloads" });
   expect(container.querySelector('[role=status]:not([hidden])')?.textContent).toBe(words.reader.inDownloads);
 });
+
+test.each(["Back", "Open"])("Save and close on %s keeps both notices about the previous copy", async action => {
+  const { open, send, pdf, view } = bootPhone();
+  await open("first.pdf");
+  view.edit();
+  pdf.saveCopy.mockResolvedValueOnce({ ...whole, leavesOutAnswers: true });
+  save.mockResolvedValueOnce("in-downloads");
+  if (action === "Back") expect(backCancelled()).toBe(true);
+  else send(Promise.resolve(pdfFile("second.pdf")));
+  await vi.waitFor(() => expect(document.querySelector("dialog[open]")?.textContent).toContain("first.pdf"), { timeout: 10_000 });
+  pressCloseChoice("save");
+  await vi.waitFor(() => expect(view.destroy).toHaveBeenCalledOnce(), { timeout: 10_000 });
+  const screen = action === "Back" ? ".shell-start" : ".shell-document";
+  const notice = container.querySelector(`${screen}:not([hidden]) [role=status]:not([hidden])`)!;
+  expect(notice.textContent).toContain(words.reader.inDownloads);
+  expect(notice.textContent).toContain(words.reader.secondSetLeftOut);
+  if (action === "Open") {
+    expect(notice.textContent).toContain("Previous PDF");
+    expect(container.querySelector(".document-filename")?.textContent).toBe("second.pdf");
+  }
+  await open("third.pdf");
+  expect(container.querySelector(".shell-document")!.textContent).not.toContain(words.reader.secondSetLeftOut);
+});

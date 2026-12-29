@@ -460,6 +460,7 @@ test("the phone row stays above scrollable tools and only the contents show at 6
     .map(file => readFileSync(resolve(import.meta.dirname, file), "utf8")).join("\n");
   const { toggle, content, happyDOM } = openOnPhone();
   const aside = toggle.parentElement!;
+  aside.style.setProperty("--hubnx-inset-bottom", "23px");
   function layout() {
     // Refresh Happy DOM's cached styles after a sibling attribute or media query changes.
     document.body.append(style);
@@ -471,10 +472,11 @@ test("the phone row stays above scrollable tools and only the contents show at 6
   }
   const collapsed = { toggle: "flex", content: "none", cap: "40dvh" };
   expect(layout()).toEqual(collapsed);
+  expect(getComputedStyle(aside).minHeight).toBe("calc(44px + 1px + 23px)");
   toggle.click();
   expect(layout()).toEqual({ toggle: "flex", content: "flex", cap: "40dvh" });
   expect(getComputedStyle(toggle).minHeight).toBe("44px");
-  expect(getComputedStyle(aside).minHeight).toBe("0");
+  expect(getComputedStyle(aside).minHeight).toBe("calc(128px + 23px)");
   expect(getComputedStyle(aside).overflowWrap).toBe("anywhere");
   expect(getComputedStyle(content).flexDirection).toBe("column");
   expect(getComputedStyle(content).minHeight).toBe("0");
@@ -483,6 +485,7 @@ test("the phone row stays above scrollable tools and only the contents show at 6
   expect(layout()).toEqual(collapsed);
   happyDOM.setViewport({ width: 640 });
   expect(layout()).toEqual({ toggle: "none", content: "flex", cap: "none" });
+  expect(getComputedStyle(aside).minHeight).toBe("0");
   happyDOM.setViewport({ width: 639 });
   expect(layout()).toEqual(collapsed);
 });

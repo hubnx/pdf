@@ -74,10 +74,11 @@ export function bootApp(options?: {
   });
 
   let saveNotice: string | null = null;
+  const recentNotice = () => [saveNotice, storageNotice].filter(Boolean).join(" ") || null;
   const openFile = async (file: File, contents?: ArrayBuffer) => {
     mounted.showDocument({ fileName: file.name });
-    mounted.setRecentNotice(storageNotice);
-    const result = await reader.open(file, contents);
+    mounted.setRecentNotice(recentNotice());
+    const result = await reader.open(file, contents, saveNotice);
     if (result.status === "failed") mounted.showStart({ message: result.message });
     if (result.status === "cancelled") mounted.showStart();
     if (result.status !== "open") return;
@@ -98,7 +99,7 @@ export function bootApp(options?: {
     onBackToStart() {
       reader.close();
       mounted.showStart();
-      if (saveNotice) mounted.setRecentNotice([saveNotice, storageNotice].filter(Boolean).join(" "));
+      mounted.setRecentNotice(recentNotice());
     },
     onOpenFile: openFile,
     // A browser gives no way back to a file by its name, so the person picks it again.
