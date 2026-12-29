@@ -33,7 +33,7 @@ body {
 .shell-footer a { display: inline-flex; align-items: center; min-height: 2.75rem; color: inherit; text-underline-offset: 0.2em; white-space: nowrap; }
 .shell-footer a:hover, .product-link:hover { color: var(--hubnx-accent-hover); }
 
-.theme-select, .button-secondary, .button-primary, .recent-open, .recent-remove { font: inherit; min-height: 2.75rem; border-radius: var(--hubnx-radius-md); cursor: pointer; }
+.theme-select, .button-secondary, .button-primary, .recent-open, .recent-remove, .tools-toggle { font: inherit; min-height: 2.75rem; border-radius: var(--hubnx-radius-md); cursor: pointer; }
 .theme-select, .button-secondary, .recent-remove { padding: var(--hubnx-spacing-xs) var(--hubnx-spacing-sm); background: var(--hubnx-surface-raised); color: var(--hubnx-text-primary); border: 1px solid var(--hubnx-border-strong); }
 .button-primary { padding: var(--hubnx-spacing-sm) var(--hubnx-spacing-lg); background: var(--hubnx-accent); color: var(--hubnx-text-on-accent); border: 1px solid var(--hubnx-accent); font-weight: var(--hubnx-font-weight-semibold); }
 .button-primary:hover { background: var(--hubnx-accent-hover); border-color: var(--hubnx-accent-hover); }
@@ -51,8 +51,6 @@ body {
 
 .shell-document { flex: 1; min-height: 16rem; display: grid; grid-template-columns: minmax(0, 1fr); }
 .document-viewport { padding: var(--hubnx-spacing-md); min-height: 45dvh; overflow: auto; }
-.side-panel { padding: var(--hubnx-spacing-md); border-top: 1px solid var(--hubnx-border); overflow-wrap: anywhere; }
-
 .shell-header, .shell-start, .shell-footer, .side-panel {
   --gutter: var(--hubnx-spacing-md);
   padding-left: calc(var(--gutter) + var(--hubnx-inset-left));
@@ -61,18 +59,31 @@ body {
 .shell-footer { padding-bottom: calc(var(--hubnx-spacing-md) + var(--hubnx-inset-bottom)); }
 /* The border stays below the scrolling tools, even halfway down the list. */
 .side-panel { border-bottom: var(--hubnx-inset-bottom) solid transparent; }
+.side-panel { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow-wrap: anywhere; border-top: 1px solid var(--hubnx-border); }
+.tools-toggle {
+  display: flex; flex: none; align-items: center; justify-content: center; gap: var(--hubnx-spacing-sm);
+  padding: var(--hubnx-spacing-sm); border: 0; border-radius: 0; background: transparent;
+  color: var(--hubnx-accent); font-weight: var(--hubnx-font-weight-semibold);
+}
+.tools-toggle:hover { background: var(--hubnx-surface-raised); }
+.tools-toggle:focus-visible, .tools-content:focus-visible { outline-offset: calc(-1 * var(--hubnx-focus-ring-width)); }
+.tools-content { display: none; flex: auto; flex-direction: column; min-height: 0; overflow: auto; }
+.tools-content > div { padding-block: var(--hubnx-spacing-md); }
+/* Keep focus visible until the width change moves it to the other control. */
+.tools-toggle[aria-expanded="true"] + .tools-content, .tools-content:focus-within { display: flex; }
 
 @media (hover: none) and (pointer: coarse) {
   .drop-prompt { display: none; }
 }
 @media (width < 640px) {
   .shell-header button:not([hidden]) + .product-link { display: none; }
-  .side-panel { min-height: 8rem; }
 }
 @media (min-width: 640px) {
   .shell-header { --gutter: var(--hubnx-spacing-lg); }
   .shell-document { grid-template-columns: minmax(0, 1fr) 18rem; }
   .side-panel { padding-left: var(--gutter); border-top: 0; border-inline-start: 1px solid var(--hubnx-border); }
+  .tools-toggle:not(:focus) { display: none; }
+  .tools-content { display: flex; }
 }
 @media (min-width: 1025px) {
   .shell-start { max-width: 40rem; padding-block: var(--hubnx-spacing-2xl); --gutter: var(--hubnx-spacing-lg); }

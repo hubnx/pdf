@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { setImmediate } from "node:timers/promises";
+import type { Window as TestWindow } from "happy-dom";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import type { SavedCopy } from "../document/checked-copy.ts";
 import { InvalidPdfError, PdfPasswordRequiredError } from "../document/pdf-errors.ts";
@@ -183,8 +184,14 @@ function useDrawing({ keep }: { keep: boolean }) {
 }
 
 test("switching to Date leaves an unplaced drawing protected on Open, Back and reload", async () => {
+  const { happyDOM } = window as unknown as TestWindow;
+  const width = window.innerWidth;
+  happyDOM.setViewport({ width: 320 });
+  onTestFinished(() => happyDOM.setViewport({ width }));
   const { open, send, view } = bootPhone();
   await open("lease.pdf");
+  const toggle = container.querySelector<HTMLButtonElement>(".tools-toggle")!;
+  toggle.click();
   makeSignature();
   useDrawing({ keep: false });
   await setImmediate();
@@ -192,6 +199,8 @@ test("switching to Date leaves an unplaced drawing protected on Open, Back and r
   const date = [...container.querySelectorAll("button")].find(item => item.textContent === words.fillAndSign.tools.date)!;
   date.dispatchEvent(new MouseEvent("click", { detail: 1, bubbles: true }));
   expect(view.marks.getState().tool?.kind).toBe("text");
+  toggle.click();
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
   send(Promise.resolve(pdfFile("other.pdf")));
   await setImmediate();
   expect(document.querySelector("dialog[open]")?.textContent).toContain("lease.pdf");
@@ -203,6 +212,8 @@ test("switching to Date leaves an unplaced drawing protected on Open, Back and r
   pressCloseChoice("save");
   await setImmediate();
   expect(save).not.toHaveBeenCalled();
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(document.activeElement).toBe(container.querySelector(".signature-choice"));
   expect(view.destroy).not.toHaveBeenCalled();
   expect(container.querySelector(".signature-choice")?.getAttribute("aria-pressed")).toBe("true");
 });

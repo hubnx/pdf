@@ -93,8 +93,10 @@ export function mountAppShell(options: AppShellOptions): AppShell {
 
   const viewport = element("main", { class: "document-viewport", tabindex: "-1", "aria-label": words.document.viewportLabel });
   const panel = element("div");
-  const documentScreen = element("div", { class: "shell-document" }, viewport,
-    element("aside", { class: "side-panel", "aria-label": words.document.sidePanelLabel }, panel));
+  const tools = element("div", { id: "tools-content", class: "tools-content", tabindex: "-1" }, panel);
+  const toolsToggle = button("tools-toggle", words.document.sidePanelLabel, { "aria-controls": tools.id });
+  const sidePanel = element("aside", { class: "side-panel", "aria-label": words.document.sidePanelLabel }, toolsToggle, tools);
+  const documentScreen = element("div", { class: "shell-document" }, viewport, sidePanel);
   container.replaceChildren(
     element(
       "div",
@@ -110,6 +112,30 @@ export function mountAppShell(options: AppShellOptions): AppShell {
   let dragDepth = 0;
   // A new choice or Back supersedes a slow read. Finishing an earlier dialog doesn't.
   let fileCheckSequence = 0;
+
+  // The button remembers the phone choice. On wider screens CSS always shows the tools.
+  function setToolsExpanded({ expanded }: { expanded: boolean }): void {
+    toolsToggle.setAttribute("aria-expanded", String(expanded));
+    toolsToggle.firstElementChild?.remove();
+    toolsToggle.prepend(makeIcon({ ownerDocument, name: expanded ? "minus" : "plus" }));
+  }
+
+  const toolsCollapsed = () => toolsToggle.getAttribute("aria-expanded") === "false";
+  toolsToggle.addEventListener("click", () => {
+    toolsToggle.focus();
+    setToolsExpanded({ expanded: toolsCollapsed() });
+  }, { signal });
+
+  const wideScreen = ownerDocument.defaultView!.matchMedia("(min-width: 640px)");
+  panel.addEventListener("revealtools", () => { if (!wideScreen.matches) setToolsExpanded({ expanded: true }); }, { signal });
+  function moveToolsFocus(): void {
+    if (documentScreen.hidden) return;
+    const focused = ownerDocument.activeElement;
+    if (wideScreen.matches && focused === toolsToggle) tools.focus();
+    if (!wideScreen.matches && toolsCollapsed() && tools.contains(focused)) toolsToggle.focus();
+  }
+  wideScreen.addEventListener("change", moveToolsFocus);
+  signal.addEventListener("abort", () => wideScreen.removeEventListener("change", moveToolsFocus));
 
   function renderRecentFiles(): void {
     if (signal.aborted || startMain.hidden) return;
@@ -141,7 +167,12 @@ export function mountAppShell(options: AppShellOptions): AppShell {
     documentScreen.hidden = backButton.hidden = fileNameHeading.hidden = onStart;
     if (fileName !== undefined) fileNameHeading.textContent = fileName;
     if (onStart) { startMain.id = "main-content"; viewport.removeAttribute("id"); dropError.hidden = true; renderRecentFiles(); }
-    else { startMain.removeAttribute("id"); viewport.id = "main-content"; backButton.focus(); }
+    else {
+      startMain.removeAttribute("id");
+      viewport.id = "main-content";
+      setToolsExpanded({ expanded: false });
+      backButton.focus();
+    }
   }
 
   function showStart({ message }: { message?: string } = {}): void {

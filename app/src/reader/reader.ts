@@ -270,6 +270,7 @@ export function createReader({ container, fillAndSign, signatures, now, save, sh
         if (answer !== "save") return answer === "close";
         const pending = unplacedSignature();
         if (pending) {
+          fillAndSign.dispatchEvent(new Event("revealtools"));
           pending.focus();
           if (pending.getAttribute("aria-pressed") !== "true") pending.dispatchEvent(new MouseEvent("click", { detail: 1 }));
           showProblem(words.fillAndSign.placingSignature);

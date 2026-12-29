@@ -11,6 +11,7 @@ import { makeToolbar } from "../reader/toolbar.ts";
 import { defaultSettings, resetSettings, saveSettings } from "../settings/settings.ts";
 import { words } from "../words.ts";
 import { mountAppShell, type AppShell } from "./app-shell.ts";
+import { makeIcon } from "./icons.ts";
 import { createRecentFilesStore, recentFilesStorageKey, type RecentFileEntry } from "./recent-files.ts";
 
 const fixedLastModified = 1_766_232_000_000;
@@ -349,7 +350,141 @@ test("the reader mounts its tools in the only panel, with no tabs", () => {
   const { fillAndSign } = createReader.mock.calls[0]![0];
   expect(fillAndSign).toBe(activeShell.getPanelElement());
   fillAndSign.append("Tools for this PDF");
-  expect(container.querySelector('aside[aria-label="Tools"]')?.textContent).toBe("Tools for this PDF");
+  expect(container.querySelector('aside[aria-label="Tools"] .tools-content')?.textContent).toBe("Tools for this PDF");
+});
+
+function openOnPhone() {
+  const { happyDOM } = window as unknown as TestWindow;
+  const width = window.innerWidth;
+  onTestFinished(() => happyDOM.setViewport({ width }));
+  happyDOM.setViewport({ width: 320 });
+  const { container, shell } = mount();
+  shell.showDocument({ fileName: "agreement.pdf" });
+  const toggle = container.querySelector<HTMLButtonElement>("aside > button")!;
+  const content = container.querySelector<HTMLElement>(".tools-content")!;
+  return { container, shell, toggle, content, happyDOM };
+}
+
+test("Tools keeps the same panel, input and scroll on reopening", () => {
+  const { shell, toggle, content } = openOnPhone();
+  expect(toggle).toBeInstanceOf(HTMLButtonElement);
+  expect(toggle.type).toBe("button");
+  expect(toggle.textContent).toBe(words.document.sidePanelLabel);
+  expect(toggle.nextElementSibling).toBe(content);
+  expect(content.id).toBeTruthy();
+  expect(toggle.getAttribute("aria-controls")).toBe(content.id);
+  const checkToggle = (icon: "plus" | "minus") => {
+    expect(toggle.getAttribute("aria-expanded")).toBe(String(icon === "minus"));
+    expect(toggle.querySelector("svg")?.isEqualNode(makeIcon({ ownerDocument: document, name: icon }))).toBe(true);
+  };
+  checkToggle("plus");
+  toggle.click();
+  checkToggle("minus");
+  expect(document.activeElement).toBe(toggle);
+
+  const panel = shell.getPanelElement();
+  const input = document.createElement("input");
+  panel.append(input);
+  input.focus();
+  input.value = "unfinished";
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  content.scrollTop = 42;
+  toggle.click();
+  checkToggle("plus");
+  expect(document.activeElement).toBe(toggle);
+  toggle.click();
+  checkToggle("minus");
+  expect(document.activeElement).toBe(toggle);
+  expect(shell.getPanelElement()).toBe(panel);
+  expect(panel.parentElement).toBe(content);
+  expect(panel.hidden).toBe(false);
+  expect(panel.querySelector("input")).toBe(input);
+  expect(input.value).toBe("unfinished");
+  expect(content.scrollTop).toBe(42);
+});
+
+test("crossing 640px moves only focus that would disappear and the phone choice lasts one document", () => {
+  const { container, shell, toggle, happyDOM } = openOnPhone();
+  expect(toggle).toBeInstanceOf(HTMLButtonElement);
+  const tools = shell.getPanelElement().parentElement!;
+  toggle.focus();
+  happyDOM.setViewport({ width: 640 });
+  expect(document.activeElement).toBe(tools);
+  const input = document.createElement("input");
+  shell.getPanelElement().append(input);
+  input.focus();
+  happyDOM.setViewport({ width: 639 });
+  expect(document.activeElement).toBe(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+
+  const field = document.createElement("input");
+  shell.getViewportElement().append(field);
+  field.focus();
+  happyDOM.setViewport({ width: 640 });
+  expect(document.activeElement).toBe(field);
+  happyDOM.setViewport({ width: 639 });
+  expect(document.activeElement).toBe(field);
+
+  toggle.click();
+  input.focus();
+  happyDOM.setViewport({ width: 640 });
+  expect(document.activeElement).toBe(input);
+  happyDOM.setViewport({ width: 320 });
+  expect(document.activeElement).toBe(input);
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  shell.showStart();
+  const start = container.querySelector<HTMLElement>(".shell-start")!;
+  expect(start.hidden).toBe(false);
+  happyDOM.setViewport({ width: 640 });
+  expect(document.activeElement).toBe(start);
+  shell.showDocument({ fileName: "next.pdf" });
+  happyDOM.setViewport({ width: 320 });
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(start.hidden).toBe(true);
+  const aside = container.querySelector("aside")!;
+  shell.destroy();
+  activeShell = null;
+  expect(container.childElementCount).toBe(0);
+  // A detached button can't take focus, so put it back to catch a surviving width listener.
+  document.body.append(aside);
+  toggle.focus();
+  toggle.click();
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  happyDOM.setViewport({ width: 640 });
+  expect(document.activeElement).toBe(toggle);
+});
+
+test("the phone row stays above scrollable tools and only the contents show at 640px", () => {
+  const style = document.createElement("style");
+  style.textContent = ["app-shell.css", "../reader/reader.css"]
+    .map(file => readFileSync(resolve(import.meta.dirname, file), "utf8")).join("\n");
+  const { toggle, content, happyDOM } = openOnPhone();
+  const aside = toggle.parentElement!;
+  function layout() {
+    // Refresh Happy DOM's cached styles after a sibling attribute or media query changes.
+    document.body.append(style);
+    return {
+      toggle: getComputedStyle(toggle).display,
+      content: getComputedStyle(content).display,
+      cap: getComputedStyle(aside).maxHeight,
+    };
+  }
+  const collapsed = { toggle: "flex", content: "none", cap: "40dvh" };
+  expect(layout()).toEqual(collapsed);
+  toggle.click();
+  expect(layout()).toEqual({ toggle: "flex", content: "flex", cap: "40dvh" });
+  expect(getComputedStyle(toggle).minHeight).toBe("44px");
+  expect(getComputedStyle(aside).minHeight).toBe("0");
+  expect(getComputedStyle(aside).overflowWrap).toBe("anywhere");
+  expect(getComputedStyle(content).flexDirection).toBe("column");
+  expect(getComputedStyle(content).minHeight).toBe("0");
+  expect(getComputedStyle(content).overflow).toBe("auto");
+  toggle.click();
+  expect(layout()).toEqual(collapsed);
+  happyDOM.setViewport({ width: 640 });
+  expect(layout()).toEqual({ toggle: "none", content: "flex", cap: "none" });
+  happyDOM.setViewport({ width: 639 });
+  expect(layout()).toEqual(collapsed);
 });
 
 test("Rule: non-PDF drops are refused with a plain message while valid PDFs, callbacks, and destroy work", async () => {
