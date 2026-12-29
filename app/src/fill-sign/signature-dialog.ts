@@ -1,10 +1,11 @@
+import { loadHandwriting } from "../fonts/handwriting.ts";
 import { elementMaker } from "../shell/element.ts";
 import { openDialog } from "../shell/dialog.ts";
 import { signatureInkHex } from "../signature/ink-colours.ts";
 import { inkFromStrokes, inkFromText } from "../signature/ink.ts";
 import type { NewSignature, SignatureUse } from "../signature/saved.ts";
 import type { Ink } from "../signature/trace.ts";
-import { handwritingFonts, handwritingFontsFor, isBlankText } from "../signature/type.ts";
+import { handwritingFonts, handwritingFontsFor, isBlankText, type HandwritingFontSpec } from "../signature/type.ts";
 import { words } from "../words.ts";
 import { makeInkChoices } from "./ink-choices.ts";
 import { makeSignaturePad } from "./signature-pad.ts";
@@ -31,14 +32,17 @@ export function askForSignature({ ownerDocument, use, onMade }: {
 
   const nameField = element("input", { type: "text", autocomplete: use === "signature" ? "name" : "off", maxlength: "80" });
   const fonts = element("fieldset", { class: "font-choices" });
-  let fontId = "";
+  let selected: HandwritingFontSpec = handwritingFonts[0];
   /** Shows the name in each handwriting font for the letters it's written in. */
   function showFonts(): void {
+    if (way !== "type") return;
     const choices = handwritingFontsFor(nameField.value);
-    if (!choices.some(({ id }) => id === fontId)) fontId = choices[0]!.id;
-    fonts.replaceChildren(element("legend", {}, shared.handwriting), ...choices.map(({ id, displayName, cssFontFamily, direction }) => {
-      const choice = element("input", { type: "radio", name: "handwriting", value: id, checked: id === fontId, "aria-label": displayName });
-      choice.addEventListener("change", () => { fontId = id; });
+    if (!choices.includes(selected)) selected = choices[0]!;
+    fonts.replaceChildren(element("legend", {}, shared.handwriting), ...choices.map((font) => {
+      void loadHandwriting({ ownerDocument, font });
+      const { id, displayName, cssFontFamily, direction } = font;
+      const choice = element("input", { type: "radio", name: "handwriting", value: id, checked: font === selected, "aria-label": displayName });
+      choice.addEventListener("change", () => { selected = font; });
       const sample = element("span", { class: "font-sample", dir: direction, "aria-hidden": "true" }, nameField.value.trim() || text.nameLabel);
       sample.style.fontFamily = cssFontFamily;
       sample.style.color = colour;
@@ -53,6 +57,7 @@ export function askForSignature({ ownerDocument, use, onMade }: {
   };
   function chooseWay(chosen: Way): void {
     way = chosen;
+    showFonts();
     say("");
     for (const [name, panel] of Object.entries(panels)) panel.hidden = name !== chosen;
   }
@@ -74,32 +79,23 @@ export function askForSignature({ ownerDocument, use, onMade }: {
     element("div", { class: "dialog-actions" }, cancel, element("button", { type: "submit", class: "button-primary" }, text.use)),
   );
 
-  async function make(): Promise<{ ink: Ink | null; description: string }> {
+  function make(): { ink: Ink | null; description: string } {
     if (way === "draw") return { ink: inkFromStrokes(pad.getStrokes()), description: text.drawn };
     const name = nameField.value.trim();
     if (isBlankText(name)) return { ink: null, description: "" };
-    const { cssFontFamily: fontFamily, direction } = handwritingFonts.find(({ id }) => id === fontId)!;
-    // Without its file, the ink takes the font that the sample on screen shows.
-    await ownerDocument.fonts.load(`48px ${fontFamily}`, name).catch(() => {});
+    const { cssFontFamily: fontFamily, direction } = selected;
+    // Draw now so a font arriving later cannot change the signature the person chose.
     return { ink: inkFromText({ text: name, fontFamily, direction }), description: text.typed(name) };
   }
-  let isMaking = false;
-  async function submit(): Promise<void> {
-    // A font may still be on its way. Pressing the button again, or closing the dialog, makes nothing more, and another
-    // choice comes too late for this one.
-    if (isMaking) return;
-    isMaking = true;
-    const chosen = { colour, keep: keep.checked };
-    const { ink, description } = await make().finally(() => { isMaking = false; });
-    if (!dialog.isOpen()) return;
-    if (!ink) { say(text.missing); return; }
-    dialog.close();
-    onMade({ signature: { use, description, colour: chosen.colour, ink }, keep: chosen.keep });
-  }
 
-  showFonts();
   chooseWay(way);
   const dialog = openDialog({ ownerDocument, title: text.make, body: [form] });
   cancel.addEventListener("click", () => dialog.close());
-  form.addEventListener("submit", (event) => { event.preventDefault(); void submit(); });
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const { ink, description } = make();
+    if (!ink) { say(text.missing); return; }
+    dialog.close();
+    onMade({ signature: { use, description, colour, ink }, keep: keep.checked });
+  });
 }

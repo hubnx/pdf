@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
+import { createRequire } from "node:module";
 import { beforeEach, expect, test, vi } from "vitest";
 import { signatureInkHex } from "../signature/ink-colours.ts";
 import type { SavedSignature, Signatures } from "../signature/saved.ts";
 import { inkFromStrokes, inkFromText } from "../signature/ink.ts";
+import { handwritingFonts } from "../signature/type.ts";
 import type { Ink } from "../signature/trace.ts";
 import type { Marks, MarksState, NewMark } from "../viewer/marks.ts";
 import { words } from "../words.ts";
@@ -21,11 +23,24 @@ let today: Date;
 let saved: SavedSignature[];
 let signatures: Signatures;
 
+class TestFontFace {
+  constructor(readonly family: string, readonly source: string) {}
+  load() { return loadFile(this); }
+}
+
+const loadFile = vi.fn(async (face: TestFontFace) => face);
+const addFace = vi.fn<(face: TestFontFace) => void>();
+const loadedFamilies = () => loadFile.mock.calls.map(([face]) => face.family);
+const addedFamilies = () => addFace.mock.calls.map(([face]) => face.family);
+
 beforeEach(() => {
   today = new Date(2026, 11, 21);
   vi.mocked(inkFromStrokes).mockReturnValue(null);
   vi.mocked(inkFromText).mockReturnValue(ink);
-  Object.defineProperty(document, "fonts", { value: { load: vi.fn(async () => []) }, configurable: true });
+  loadFile.mockReset();
+  addFace.mockClear();
+  Object.defineProperty(window, "FontFace", { value: TestFontFace, configurable: true });
+  Object.defineProperty(document, "fonts", { value: { add: addFace }, configurable: true });
   saved = [];
   signatures = {
     list: () => saved,
@@ -148,8 +163,9 @@ test("Rule: Undo and Redo work only while there is something to undo or redo", (
 
 const dialog = () => document.querySelector("dialog")!;
 const inDialog = (label: string) => [...dialog().querySelectorAll("button")].find((button) => button.textContent === label)!;
+const chooseType = () => dialog().querySelector<HTMLInputElement>('input[value="type"]')!.click();
 function type(name: string): void {
-  dialog().querySelector<HTMLInputElement>('input[value="type"]')!.click();
+  chooseType();
   const field = dialog().querySelector<HTMLInputElement>('input[type="text"]')!;
   field.value = name;
   field.dispatchEvent(new Event("input"));
@@ -190,61 +206,88 @@ test("Rule: an empty signature says what is missing, and Cancel makes nothing", 
   expect(marks.setTool).not.toHaveBeenCalled();
 });
 
-test("Rule: while a font is on its way, pressing the button again or closing the dialog makes nothing more", async () => {
-  let arrive = () => {};
-  vi.mocked(document.fonts.load).mockImplementation(() => new Promise((resolve) => { arrive = () => resolve([]); }));
-  const pressUse = () => inDialog(text.signature.use).click();
+test("Rule: drawing loads nothing, Type loads both Latin fonts once and Hebrew adds its own", async () => {
   click(text.signature.make);
-  type("Ada");
-  pressUse();
-  pressUse();
-  arrive();
-  await vi.waitFor(() => expect(marks.setTool).toHaveBeenCalled());
-  expect([saved.length, vi.mocked(document.fonts.load).mock.calls.length]).toEqual([1, 1]);
-
-  click(text.signature.make);
-  type("Grace");
-  pressUse();
-  inDialog(words.cancel).click();
-  arrive();
-  await new Promise((resolve) => setTimeout(resolve));
-  expect([saved.length, vi.mocked(marks.setTool).mock.calls.length]).toEqual([1, 1]);
-});
-
-test("Rule: the signature is the one that was on screen when the button was pressed, whatever is chosen while a font is on its way", async () => {
-  let arrive = () => {};
-  vi.mocked(document.fonts.load).mockImplementation(() => new Promise((resolve) => { arrive = () => resolve([]); }));
-  click(text.signature.make);
-  type("Ada");
-  const keep = dialog().querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-  keep.checked = false;
-  inDialog(text.signature.use).click();
-  keep.checked = true;
+  expect(loadFile).not.toHaveBeenCalled();
   dialog().querySelector<HTMLInputElement>('input[value="red"]')!.click();
-  type("Grace");
-  arrive();
-  await vi.waitFor(() => expect(marks.setTool).toHaveBeenCalled());
-  expect(inkFromText).toHaveBeenLastCalledWith(expect.objectContaining({ text: "Ada" }));
-  expect(marks.setTool).toHaveBeenLastCalledWith(expect.objectContaining({ colour: black }));
-  expect(signatures.keep).not.toHaveBeenCalled();
+  const pad = dialog().querySelector("canvas")!;
+  pad.setPointerCapture = vi.fn();
+  for (const event of ["pointerdown", "pointerup"]) pad.dispatchEvent(new PointerEvent(event, { isPrimary: true }));
+  expect(loadFile).not.toHaveBeenCalled();
+
+  chooseType();
+  expect(new Set(loadedFamilies())).toEqual(new Set(["Caveat", "Dancing Script"]));
+  const latin = loadedFamilies();
+  type("Ada");
+  type("Léa");
+  expect(loadedFamilies()).toEqual(latin);
+  type("נועה");
+  expect(new Set(loadedFamilies().slice(latin.length))).toEqual(new Set(["Gveret Levin"]));
+  await vi.waitFor(() => expect(addFace).toHaveBeenCalledTimes(loadFile.mock.calls.length));
+  const count = loadFile.mock.calls.length;
+  type("Ada");
+  expect(loadFile).toHaveBeenCalledTimes(count);
 });
 
-test("Rule: a dialog that closes just before its font arrives makes nothing, though the browser hasn't said so yet", async () => {
-  let arrive = () => {};
-  vi.mocked(document.fonts.load).mockImplementation(() => new Promise((resolve) => { arrive = () => resolve([]); }));
+test("Rule: every font loads all its script files at weight 400, never numbered slices", () => {
+  click(text.signature.make);
+  for (const name of ["Ada", "李明", "김민수", "ليلى", "נועה", "आशा"]) type(name);
+  const require = createRequire(import.meta.url);
+  for (const { id, displayName } of handwritingFonts) {
+    const { subsets } = require(`@fontsource/${id}/metadata.json`) as { subsets: string[] };
+    const sources = loadFile.mock.calls.filter(([face]) => face.family === displayName).map(([face]) => face.source);
+    expect(sources).toHaveLength(subsets.length);
+    for (const script of subsets) expect(sources).toContainEqual(expect.stringContaining(`/${id}-${script}-400-normal.woff2`));
+  }
+});
+
+test("Rule: each sample changes only when all its files arrive", async () => {
+  let finish = () => {};
+  loadFile.mockImplementation(async (face) => {
+    if (face.source.includes("/caveat-latin-400-")) await new Promise<void>((resolve) => { finish = resolve; });
+    return face;
+  });
   click(text.signature.make);
   type("Ada");
-  inDialog(text.signature.use).click();
-  dialog().removeAttribute("open");
-  arrive();
-  await new Promise((resolve) => setTimeout(resolve));
-  expect([saved.length, marks.setTool.mock.calls.length]).toEqual([0, 0]);
+  expect(dialog().querySelector(".font-sample")!.textContent).toBe("Ada");
+  await vi.waitFor(() => expect(addedFamilies()).toContain("Dancing Script"));
+  expect(addedFamilies()).not.toContain("Caveat");
+  finish();
+  await vi.waitFor(() => expect(addedFamilies().sort()).toEqual(loadedFamilies().sort()));
 });
 
-test("Rule: a handwriting font that can't be loaded still makes the signature on screen", async () => {
-  vi.mocked(document.fonts.load).mockRejectedValue(new Error("offline"));
-  await makeTyped("Ada");
-  expect(saved).toHaveLength(1);
+test("Rule: Use draws the chosen sample immediately even while its files are on the way", () => {
+  loadFile.mockImplementation(() => new Promise(() => {}));
+  click(text.signature.make);
+  type("Ada");
+  const choice = dialog().querySelector<HTMLInputElement>('input[value="dancing-script"]')!;
+  choice.click();
+  type("Ada L");
+  const sample = dialog().querySelector<HTMLElement>(".font-choice input:checked + .font-sample")!;
+  expect(sample.style.fontFamily).toContain("Dancing Script");
+  inDialog(text.signature.use).click();
+  expect(inkFromText).toHaveBeenLastCalledWith({ text: "Ada L", fontFamily: sample.style.fontFamily, direction: sample.dir });
+  expect(dialog()).toBeNull();
+});
+
+test("Rule: a failed file leaves the sample usable, logs no private text and retries on the next request", async () => {
+  const report = vi.spyOn(console, "error").mockImplementation(() => {});
+  loadFile.mockImplementation(async (face) => {
+    if (face.source.includes("/caveat-latin-400-")) throw new Error("Ada");
+    return face;
+  });
+  click(text.signature.make);
+  type("Ada");
+  await vi.waitFor(() => expect(report.mock.calls).toEqual([["handwriting.load_failed"]]));
+  report.mockRestore();
+  expect(addedFamilies()).not.toContain("Caveat");
+  inDialog(text.signature.use).click();
+  await vi.waitFor(() => expect(saved).toHaveLength(1));
+  loadFile.mockReset();
+  click(text.signature.make);
+  chooseType();
+  await vi.waitFor(() => expect(addedFamilies()).toContain("Caveat"));
+  expect(new Set(loadedFamilies())).toEqual(new Set(["Caveat"]));
 });
 
 test("Rule: the handwriting offered fits the letters of the name", () => {

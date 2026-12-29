@@ -1,24 +1,16 @@
 export type SignatureScript = "latin" | "chinese" | "japanese" | "korean" | "arabic" | "hebrew" | "indic";
 
-export interface HandwritingFontSpec {
-  id: string;
-  displayName: string;
-  script: SignatureScript;
-  direction: "ltr" | "rtl";
-  cssFontFamily: string;
-}
-
-function handwritingFont(script: SignatureScript, id: string, displayName: string): HandwritingFontSpec {
+function handwritingFont<Id extends string>(script: SignatureScript, id: Id, displayName: string) {
   return {
     id,
     displayName,
     script,
     direction: script === "arabic" || script === "hebrew" ? "rtl" : "ltr",
     cssFontFamily: '"' + displayName + '", cursive',
-  };
+  } as const;
 }
 
-export const handwritingFonts: readonly HandwritingFontSpec[] = [
+export const handwritingFonts = [
   handwritingFont("latin", "caveat", "Caveat"),
   handwritingFont("latin", "dancing-script", "Dancing Script"),
   handwritingFont("chinese", "ma-shan-zheng", "Ma Shan Zheng"),
@@ -27,7 +19,9 @@ export const handwritingFonts: readonly HandwritingFontSpec[] = [
   handwritingFont("arabic", "aref-ruqaa", "Aref Ruqaa"),
   handwritingFont("hebrew", "gveret-levin", "Gveret Levin"),
   handwritingFont("indic", "kalam", "Kalam"),
-];
+] as const;
+
+export type HandwritingFontSpec = (typeof handwritingFonts)[number];
 
 const indicScripts = [
   /\p{Script=Devanagari}/u,
