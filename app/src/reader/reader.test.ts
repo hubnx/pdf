@@ -22,7 +22,7 @@ const pdfFile = (name = "lease.pdf") => new File(["%PDF-1.7"], name, { type: "ap
 function fakeDocument(pageCount = 3) {
   return {
     pageCount,
-    saveCopy: vi.fn(async (): Promise<SavedCopy> => ({ bytes: new Uint8Array([1, 2, 3]), missing: [] })),
+    saveCopy: vi.fn(async (): Promise<SavedCopy> => ({ ...whole, bytes: new Uint8Array([1, 2, 3]) })),
     findDamagedPage: vi.fn(async (): Promise<number | null> => null),
     destroy: vi.fn(async () => {}),
   } as unknown as LoadedPdfDocument & Record<"saveCopy" | "findDamagedPage" | "destroy", ReturnType<typeof vi.fn>>;
@@ -46,8 +46,9 @@ function fakeView() {
   return view;
 }
 
-const whole: SavedCopy = { bytes: new Uint8Array([1]), missing: [] };
-const partial: SavedCopy = { bytes: new Uint8Array([2]), missing: [{ pageNumber: 1, field: "City" }] };
+const whole: SavedCopy = { bytes: new Uint8Array([1]), missing: [], hasOldAnswers: false, leavesOutAnswers: false };
+const partial: SavedCopy = { ...whole, bytes: new Uint8Array([2]), missing: [{ pageNumber: 1, field: "City" }] };
+const old: SavedCopy = { ...whole, bytes: new Uint8Array([3]), hasOldAnswers: true };
 
 let container: HTMLElement;
 let fillAndSign: HTMLElement;
@@ -244,8 +245,8 @@ test("Rule: a copy that doesn't hold everything is still handed over, and the pe
   fakeView();
   const pdf = fakeDocument();
   const missing = ["Name", "Date", "City", "Street", "Phone", "Email", "Fax", "Notes"].map((field, index) => ({ pageNumber: index < 6 ? 2 : 4, field }));
-  pdf.saveCopy.mockResolvedValueOnce({ bytes: new Uint8Array([4]), missing });
-  pdf.saveCopy.mockResolvedValueOnce({ bytes: new Uint8Array([5]), missing: [{ pageNumber: 3, field: null }] });
+  pdf.saveCopy.mockResolvedValueOnce({ ...old, bytes: new Uint8Array([4]), missing });
+  pdf.saveCopy.mockResolvedValueOnce({ ...partial, missing: [{ pageNumber: 3, field: null }], leavesOutAnswers: true });
   vi.mocked(openPdfDocument).mockResolvedValue(pdf);
   await makeReader().open(pdfFile());
   const problem = container.querySelector<HTMLElement>('[role="alert"]')!;
@@ -253,11 +254,17 @@ test("Rule: a copy that doesn't hold everything is still handed over, and the pe
   downloadButton().click();
   await vi.waitFor(() => expect(problem.textContent).toContain("“Name” on page 2"));
   expect(problem.textContent).toContain("“Phone” on page 2, 3 more on pages 2, 4.");
+  expect(problem.textContent).toContain(words.reader.oldAnswersInCopy);
+  const note = container.querySelector<HTMLElement>(".reader-note")!;
+  expect(note.hidden).toBe(true);
   expect(words.reader.missingFromCopy(missing.slice(0, 6))).toContain("1 more on page 2.");
   expect(startDownload).toHaveBeenCalledWith(expect.objectContaining({ bytes: new Uint8Array([4]) }));
   downloadButton().click();
   await vi.waitFor(() => expect(problem.textContent).toContain("something you added to page 3."));
+  expect(problem.nextElementSibling).toBe(note);
+  expect([note.getAttribute("role"), note.hidden, note.textContent]).toEqual(["status", false, words.reader.secondSetLeftOut]);
   downloadButton().click();
+  expect([note.hidden, note.textContent]).toEqual([true, ""]);
   await vi.waitFor(() => expect(startDownload).toHaveBeenCalledTimes(3));
   expect(problem.hidden).toBe(true);
 });
@@ -323,7 +330,10 @@ test("Rule: changes that aren't in a file yet are lost only when the person says
   pdf.saveCopy.mockRejectedValueOnce(new Error("no memory"));
   expect(await answer("download")).toBe(false);
   expect(container.querySelector<HTMLElement>('[role="alert"]')!.hidden).toBe(false);
+  pdf.saveCopy.mockResolvedValueOnce({ ...whole, leavesOutAnswers: true });
   expect(await answer("download")).toBe(true);
+  expect(container.querySelector('[role="alert"]')!.textContent).toBe("");
+  expect(container.querySelector(".reader-note")!.textContent).toBe(words.reader.secondSetLeftOut);
   expect(startDownload).toHaveBeenCalledTimes(1);
   // They are in a file now.
   expect(await reader.mayClose()).toBe(true);
@@ -394,10 +404,13 @@ test("Rule: Download and close asks again about what was changed meanwhile, and 
   expect(startDownload).toHaveBeenCalledTimes(2);
 });
 
-test("Rule: a copy that can't hold everything keeps the PDF open to say so, once", async () => {
+test.each([
+  ["that can't hold everything", partial, words.reader.missingFromCopy(partial.missing)],
+  ["in which Adobe's programs show the old answers", old, words.reader.oldAnswersInCopy],
+])("Rule: a copy %s keeps the PDF open to say so, once", async (_, copy, problem) => {
   const view = fakeView();
   const pdf = fakeDocument();
-  pdf.saveCopy.mockResolvedValue(partial);
+  pdf.saveCopy.mockResolvedValue(copy);
   vi.mocked(openPdfDocument).mockResolvedValue(pdf);
   const reader = makeReader();
   await reader.open(pdfFile());
@@ -405,8 +418,8 @@ test("Rule: a copy that can't hold everything keeps the PDF open to say so, once
   const asked = reader.mayClose();
   [...document.querySelectorAll<HTMLButtonElement>("dialog button")].find(({ textContent }) => textContent === words.reader.close.choices.download)!.click();
   expect(await asked).toBe(false);
-  expect(container.querySelector('[role="alert"]')!.textContent).toBe(words.reader.missingFromCopy(partial.missing));
-  // Another copy would miss the same.
+  expect(container.querySelector('[role="alert"]')!.textContent).toBe(problem);
+  // Another copy would be the same.
   expect(await reader.mayClose()).toBe(true);
 });
 

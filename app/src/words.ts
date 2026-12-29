@@ -42,6 +42,8 @@ export const words = Object.freeze({
       const more = others.length > 0 ? [`${missing.length - 5} more on ${others.length > 1 ? "pages" : "page"} ${others.join(", ")}`] : [];
       return `This PDF can't keep everything you see here. The copy you just downloaded is missing: ${[...named, ...more].join(", ")}. Check it before you send it.`;
     },
+    oldAnswersInCopy: "Adobe Acrobat and Reader won't show your new answers in this copy. This form keeps a second set of answers for them, and we can't change it yet. Other programs do show yours. To send the form to someone who uses Adobe, open the copy in a browser, print it to a PDF and send that one.",
+    secondSetLeftOut: "This form kept a second set of answers for Adobe Acrobat and Reader. Your copy leaves it out, so every program shows the answers you see here. The PDF you opened still has it.",
     close: Object.freeze({
       title: "Download your changes first?",
       prompt: (fileName: string) => `What you added to ${fileName} isn't in a file yet. If you close it now, that's lost.`,

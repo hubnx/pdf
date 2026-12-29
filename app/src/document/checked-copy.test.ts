@@ -243,6 +243,6 @@ test("The copy is closed again after it was read, also when that fails", async (
 test("A PDF without changes is handed over as it is", async () => {
   const { document, pdf } = await open(form());
   const saving = vi.spyOn(pdf, "saveDocument");
-  expect(await document.saveCopy()).toEqual({ bytes: form(), missing: [] });
+  expect(await document.saveCopy()).toEqual({ bytes: form(), missing: [], hasOldAnswers: false, leavesOutAnswers: false });
   expect(saving).not.toHaveBeenCalled();
 });

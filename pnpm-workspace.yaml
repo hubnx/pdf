@@ -1,6 +1,8 @@
 # A new version of any package waits a week: a stolen one is usually found and pulled within days. A security fix
 # that can't wait goes in minimumReleaseAgeExclude, with its reason.
 minimumReleaseAge: 10080
+patchedDependencies:
+  pdfjs-dist@6.5.438: patches/pdfjs-dist@6.5.438.patch # Reapply to the legacy worker on upgrade. See saved-forms.test.ts.
 
 packages:
   - app

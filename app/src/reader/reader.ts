@@ -63,6 +63,7 @@ export function createReader({ container, fillAndSign, signatures, now }: {
 
   function show({ document, fileName }: { document: LoadedPdfDocument; fileName: string }): void {
     const problem = element("p", { class: "reader-problem", role: "alert", hidden: true });
+    const note = element("p", { class: "reader-note", role: "status", hidden: true });
     function showProblem(message: string | null): void {
       problem.textContent = message;
       problem.hidden = message === null;
@@ -85,19 +86,26 @@ export function createReader({ container, fillAndSign, signatures, now }: {
       view.marks.finishEditing();
       return edits !== downloadedEdits;
     }
-    /** Answers whether the copy holds all of the changes. */
+    /** Answers whether all is well with the copy. Otherwise the page says what isn't. */
     async function makeCopy(): Promise<boolean> {
       showProblem(null);
+      note.hidden = true;
+      note.textContent = "";
       try {
         // pdf.js does it at Ctrl+S, but not with Caps Lock on, and a screen reader presses the button without leaving the box.
         view.marks.finishEditing();
         const saving = edits;
-        const { bytes, missing } = await document.saveCopy();
+        const { bytes, missing, hasOldAnswers, leavesOutAnswers } = await document.saveCopy();
         startDownload({ document: ownerDocument, kind: "pdf", bytes, baseName: words.reader.copyName(fileName.replace(/\.pdf$/i, "")) });
         // What a copy misses, another would miss too: the person is told, and not asked to download it again.
         downloadedEdits = saving;
-        if (missing.length > 0) showProblem(words.reader.missingFromCopy(missing));
-        return missing.length === 0;
+        const problems = [missing.length > 0 && words.reader.missingFromCopy(missing), hasOldAnswers && words.reader.oldAnswersInCopy].filter(Boolean);
+        showProblem(problems.join(" ") || null);
+        if (leavesOutAnswers) {
+          note.textContent = words.reader.secondSetLeftOut;
+          note.hidden = false;
+        }
+        return problems.length === 0;
       } catch (error) {
         console.error("pdf.download_failed", error instanceof Error ? error.name : typeof error);
         const damaged = await document.findDamagedPage();
@@ -128,7 +136,7 @@ export function createReader({ container, fillAndSign, signatures, now }: {
     let asked: Promise<boolean> | undefined;
     mayClose = () => (asked ??= askToClose().finally(() => { asked = undefined; }));
     const tools = makeFillAndSign({ ownerDocument, getMarks: () => view.marks, signatures, now });
-    container.replaceChildren(toolbar, problem, pages);
+    container.replaceChildren(toolbar, problem, note, pages);
     view = showPages({
       container: pages, document, label: words.reader.pages, onChange: showState, onMarksChange: tools.show,
       onEdited() { edits += 1; },

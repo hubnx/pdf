@@ -1,0 +1,211 @@
+diff --git a/legacy/build/pdf.worker.mjs b/legacy/build/pdf.worker.mjs
+index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..263655d665b89573d68e898e56ba2506845f581f 100644
+--- a/legacy/build/pdf.worker.mjs
++++ b/legacy/build/pdf.worker.mjs
+@@ -23,6 +23,7 @@
+  * pdfjsVersion = 6.5.438
+  * pdfjsBuild = 0a4153349
+  */
++/* Changed by HubNX, Inc. for hubnx PDF in 2026: how forms are saved. Each change has a comment that starts with "hubnx PDF:". */
+ /******/ var __webpack_modules__ = ({
+ 
+ /***/ 463
+@@ -60311,6 +60312,8 @@ class WidgetAnnotation extends Annotation {
+       getArray: true
+     });
+     data.fieldValue = this._decodeFormValue(fieldValue);
++    // hubnx PDF: the answer in the field itself. The XFA data or the field's default can stand in for it below.
++    this._ownValue = fieldValue;
+     const defaultFieldValue = getInheritableProperty({
+       dict,
+       key: "DV",
+@@ -60363,6 +60366,19 @@ class WidgetAnnotation extends Annotation {
+     data.required = this.hasFieldFlag(AnnotationFieldFlag.REQUIRED);
+     data.hidden = this._hasFlag(data.annotationFlags, AnnotationFlag.HIDDEN) || this._hasFlag(data.annotationFlags, AnnotationFlag.NOVIEW);
+   }
++  // hubnx PDF: keep signed forms intact. Without its own answer a field can show one from the data, or a default without it.
++  get needsXfa() {
++    if (this._ownValue !== undefined) {
++      return this._ownValue instanceof Dict;
++    }
++    const { fieldValue, defaultFieldValue, checkBox, radioButton, exportValue, buttonValue } = this.data;
++    // hubnx PDF: even the empty string can turn a button on. A radio button without an on-state stays off.
++    if (checkBox || radioButton) {
++      const on = checkBox ? exportValue : buttonValue;
++      return on !== null && (fieldValue === on || defaultFieldValue === on);
++    }
++    return [fieldValue, defaultFieldValue].flat().some(Boolean);
++  }
+   _decodeFormValue(formValue) {
+     if (Array.isArray(formValue)) {
+       const arr = formValue.map(item => this._decodeFormValue(item)).filter(item => item !== null);
+@@ -60505,6 +60521,9 @@ class WidgetAnnotation extends Annotation {
+         data: newParentDict
+       });
+       return newParentDict;
++    } else if (value instanceof Name && value.name !== "Off") {
++      // hubnx PDF: the boxes of one field have one answer between them, the box that is on, also when another was saved first.
++      changes.get(parentRef).data.set("V", value);
+     }
+     return null;
+   }
+@@ -60513,13 +60532,14 @@ class WidgetAnnotation extends Annotation {
+     const flags = this._buildFlags(storageEntry?.noView, storageEntry?.noPrint);
+     let value = storageEntry?.value,
+       rotation = storageEntry?.rotation;
++    // hubnx PDF: XFA stays when a field depends on it. Copying those answers into untouched fields can break a signature.
+     if (value === this.data.fieldValue || value === undefined) {
+-      if (!this._hasValueFromXFA && rotation === undefined && flags === undefined) {
++      if (rotation === undefined && flags === undefined) {
+         return;
+       }
+       value ||= this.data.fieldValue;
+     }
+-    if (rotation === undefined && !this._hasValueFromXFA && Array.isArray(value) && Array.isArray(this.data.fieldValue) && isArrayEqual(value, this.data.fieldValue) && flags === undefined) {
++    if (rotation === undefined && Array.isArray(value) && Array.isArray(this.data.fieldValue) && isArrayEqual(value, this.data.fieldValue) && flags === undefined) {
+       return;
+     }
+     if (rotation === undefined) {
+@@ -61214,7 +61234,9 @@ class ButtonWidgetAnnotation extends WidgetAnnotation {
+         return;
+       }
+       const defaultValue = this.data.fieldValue === this.data.exportValue;
+-      if (defaultValue === value) {
++      // hubnx PDF: a box can look checked in a field that says "Off", or the other way round, in a copy that was made without
++      // the change in setValue.
++      if (defaultValue === value && value === isName(this._ownValue, this._onStateName)) {
+         return;
+       }
+     }
+@@ -63224,6 +63246,34 @@ class DatasetReader {
+     const first = node.firstChild;
+     return first?.nodeName === "value" ? node.children.map(child => decodeString(child.textContent)) : decodeString(node.textContent);
+   }
++  // hubnx PDF: the parser can return a fragment if the data ends early.
++  get isWhole() {
++    return /(^|:)datasets$/.test(this.node?.nodeName);
++  }
++  // hubnx PDF: blanks and zeros need no notice. The data alone cannot tell us which field an answer belongs to.
++  get hasAnswers() {
++    const isAnswer = text => !["", "0"].includes(text.trim());
++    const pending = this.node ? [this.node] : [];
++    while (pending.length) {
++      const node = pending.pop();
++      if (node.attributes?.some(({ name, value }) => !/^(xfa|xmlns)(:|$)/.test(name) && isAnswer(value))) {
++        return true;
++      }
++      // hubnx PDF: comments and CDATA can split one answer. Keep each child element's answer separate.
++      let text = "";
++      for (const child of node.children) {
++        if (child.nodeName === "#text") {
++          text += child.textContent;
++        } else if (node !== this.node || !/(^|:)dataDescription$/.test(child.nodeName)) {
++          pending.push(child);
++        }
++      }
++      if (isAnswer(text)) {
++        return true;
++      }
++    }
++    return false;
++  }
+ }
+ 
+ ;// ./src/core/intersector.js
+@@ -66534,6 +66584,8 @@ class PDFDocument {
+       IsLinearized: !!this.linearization,
+       IsAcroFormPresent: formInfo.hasAcroForm,
+       IsXFAPresent: formInfo.hasXfa,
++      // hubnx PDF: let the reader say when the copy leaves out a second set of answers.
++      HasXFAAnswers: this.xfaDatasets?.hasAnswers ?? false,
+       IsCollectionPresent: !!catalog.collection,
+       IsSignaturesPresent: formInfo.hasSignatures
+     };
+@@ -66857,7 +66909,11 @@ class PDFDocument {
+       if (!(field instanceof Dict)) {
+         continue;
+       }
+-      if (isName(await field.getAsync("FT"), "Sig")) {
++      // hubnx PDF: the kind of a field can stand in the field above it.
++      if (isName(getInheritableProperty({
++        dict: field,
++        key: "FT"
++      }), "Sig")) {
+         const sigDict = await field.getAsync("V");
+         if (sigDict instanceof Dict) {
+           const parsed = await this.#parseSignatureDict(field, sigDict, fieldRef);
+@@ -71521,6 +71577,22 @@ class WorkerMessageHandler {
+           })));
+         }
+       }
++      // hubnx PDF: pdf.js writes some answers wrongly in the second set that Adobe shows. Save just what the pages
++      // show, unless the form is signed or certified, the pages are stand-ins or they depend on the data.
++      const catalogDict = await pdfManager.ensureCatalog("cloneDict");
++      const rights = catalogDict.get("Perms");
++      const isSigned = (await pdfManager.ensureDoc("signatures")) || rights instanceof Dict && rights.has("DocMDP");
++      const formInfo = await pdfManager.ensureDoc("formInfo");
++      const canLeaveOutXfa = catalogRef instanceof Ref && formInfo.hasAcroForm && !catalogDict.get("NeedsRendering") && !isSigned;
++      const xfaDatasets = canLeaveOutXfa ? await pdfManager.ensureDoc("xfaDatasets") : null;
++      const fields = xfaDatasets?.isWhole && (await pdfManager.ensureDoc("fieldObjects"))?.allFields;
++      let leavesOutXfa = false;
++      if (fields) {
++        const annotations = (await Promise.all(Array.from({
++          length: numPages
++        }, async (_, pageIndex) => (await pdfManager.getPage(pageIndex))._parsedAnnotations))).flat();
++        leavesOutXfa = annotations.some(({ data }) => data.fieldName && data.fieldType !== "Sig") && !annotations.some(field => field.needsXfa);
++      }
+       if (isPureXfa) {
+         promises.push(pdfManager.ensureDoc("serializeXfaData", [annotationStorage]));
+       } else {
+@@ -71541,11 +71613,33 @@ class WorkerMessageHandler {
+         if (!xfaData) {
+           return stream.bytes;
+         }
+-      } else if (changes.size === 0) {
++      // hubnx PDF: after an edit is undone, removing XFA may be the only change.
++      } else if (!leavesOutXfa && changes.size === 0) {
+         return stream.bytes;
+       }
+       const needAppearances = acroFormRef && acroForm instanceof Dict && changes.values().some(ref => ref.needAppearances);
+-      const xfa = acroForm instanceof Dict && acroForm.get("XFA") || null;
++      // hubnx PDF: Adobe's usage rights go with the XFA data, since they are a seal on the form as it was.
++      let savedForm = acroForm;
++      if (leavesOutXfa) {
++        savedForm = acroForm.clone();
++        savedForm.delete("XFA");
++        if (acroFormRef) {
++          changes.put(acroFormRef, {
++            data: savedForm
++          });
++        }
++        if (!acroFormRef || rights) {
++          const root = changes.get(catalogRef)?.data ?? catalogDict;
++          root.delete("Perms");
++          if (!acroFormRef) {
++            root.set("AcroForm", savedForm);
++          }
++          changes.put(catalogRef, {
++            data: root
++          });
++        }
++      }
++      const xfa = savedForm instanceof Dict && savedForm.get("XFA") || null;
+       let xfaDatasetsRef = null;
+       let hasXfaDatasetsEntry = false;
+       if (Array.isArray(xfa)) {
+@@ -71588,12 +71682,13 @@ class WorkerMessageHandler {
+         xrefInfo: newXrefInfo,
+         changes,
+         xref,
+-        hasXfa: !!xfa,
++        // hubnx PDF: where a form keeps its XFA data, nothing is written there.
++        hasXfa: isPureXfa && !!xfa,
+         xfaDatasetsRef,
+         hasXfaDatasetsEntry,
+         needAppearances,
+         acroFormRef,
+-        acroForm,
++        acroForm: savedForm,
+         xfaData,
+         useXrefStream: isDict(xref.topDict, "XRef")
+       }).finally(() => {

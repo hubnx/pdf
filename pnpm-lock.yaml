@@ -162,6 +162,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  pdfjs-dist@6.5.438: 93f95d459b22299cac6684c2df92fbe139e021f60bfa9b781e067fe1c29e3dc2
+
 importers:
 
   .:
@@ -237,7 +240,7 @@ importers:
         version: 0.8.4
       pdfjs-dist:
         specifier: ^6.5.438
-        version: 6.5.438
+        version: 6.5.438(patch_hash=93f95d459b22299cac6684c2df92fbe139e021f60bfa9b781e067fe1c29e3dc2)
     devDependencies:
       '@hubnx/phone':
         specifier: github:hubnx/web-parts#3e202d6b38e54c5d3f3a438a613ab3e8d3fad538&path:/phone
@@ -274,7 +277,7 @@ importers:
         version: 4.1.0
       pdfjs-dist:
         specifier: ^6.5.438
-        version: 6.5.438
+        version: 6.5.438(patch_hash=93f95d459b22299cac6684c2df92fbe139e021f60bfa9b781e067fe1c29e3dc2)
       pkijs:
         specifier: ^4.0.1
         version: 4.0.1(asn1js@4.1.0)
@@ -2306,7 +2309,7 @@ snapshots:
   path-scurry@4.1.4:
     optional: true
 
-  pdfjs-dist@6.5.438:
+  pdfjs-dist@6.5.438(patch_hash=93f95d459b22299cac6684c2df92fbe139e021f60bfa9b781e067fe1c29e3dc2):
     optionalDependencies:
       '@napi-rs/canvas': 1.2.1
 

@@ -23,7 +23,9 @@
 .page-count { color: var(--hubnx-text-secondary); font-size: var(--hubnx-font-size-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .reader-status { margin: 0; padding: var(--hubnx-spacing-xl); text-align: center; color: var(--hubnx-text-secondary); }
-.reader-problem { margin: 0; padding: var(--hubnx-spacing-xs) var(--hubnx-spacing-md); background: var(--hubnx-report-invalid-background); color: var(--hubnx-report-invalid-text); font-weight: var(--hubnx-font-weight-medium); }
+.reader-problem, .reader-note { margin: 0; padding: var(--hubnx-spacing-xs) var(--hubnx-spacing-md); overflow-wrap: anywhere; }
+.reader-problem { background: var(--hubnx-report-invalid-background); color: var(--hubnx-report-invalid-text); font-weight: var(--hubnx-font-weight-medium); }
+.reader-note { background: var(--hubnx-surface); color: var(--hubnx-text-primary); }
 
 @media (min-width: 640px) {
   .shell-document { grid-template-rows: minmax(0, 1fr); }
