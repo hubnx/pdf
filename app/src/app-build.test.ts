@@ -37,6 +37,7 @@ test("both pages load relative assets under /app/ or at the root, without inline
     }
     expect(document.querySelector("script:not([src]), style, [style]")).toBeNull();
     expect(document.querySelector('link[rel="icon"]')?.getAttribute("href")).toBe(prefix + "favicon.svg");
+    expect(document.head.querySelector('link[rel="apple-touch-icon"]')?.getAttribute("href")).toBe(prefix + "apple-touch-icon.png");
     expect(document.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe("noindex");
     for (const [scheme, color] of [["light", "#ffffff"], ["dark", "#0a0a0a"]]) {
       const theme = document.querySelector(`meta[name="theme-color"][media="(prefers-color-scheme: ${scheme})"]`);
@@ -59,6 +60,7 @@ test("the stylesheets load only relative assets", () => {
 
 test("the favicon and versioned pdf.js resources ship, except QuickJS", () => {
   expect(read(join(outDir, "favicon.svg"))).toBe(read("public/favicon.svg"));
+  expect(readFileSync(join(outDir, "apple-touch-icon.png")).equals(readFileSync("src/site/public/apple-touch-icon.png"))).toBe(true);
   const { version } = JSON.parse(read("node_modules/pdfjs-dist/package.json"));
   expect(files.filter(file => /quickjs/i.test(file))).toEqual([]);
   expect(licenses.body.textContent).not.toMatch(/quickjs/i);

@@ -1,0 +1,63 @@
+import { openOutboundLinksInNewTab } from "@hubnx/web-parts/external-links";
+import { moreFromHubNexus } from "@hubnx/web-parts/more-from-hub-nexus";
+import { productName } from "../product.ts";
+
+export const SITE_URL = "https://pdf.hubnx.com";
+export const isReleased = false; // Turn true on release day so search engines can show the site.
+
+const header = `<a class="skip button button-primary" href="#main-content">Skip to content</a>
+  <header>
+    <a class="brand" href="/"><img src="/favicon.svg" alt="" width="28" height="28">${productName}</a>
+    <a href="/app/">Open a PDF</a>
+  </header>`;
+
+const footer = `<footer>
+    <a href="/about/">About</a>
+    <a href="/feedback/">Feedback</a>
+    <a href="/privacy/">Privacy</a>
+    <a href="/terms/">Terms</a>
+    <a href="/app/licenses/">Open-source licenses</a>
+  </footer>`;
+
+function head({ path, released }: { path: string; released: boolean }): string {
+  const missing = path === "/404.html";
+  return [
+    missing ? "" : `<link rel="canonical" href="${SITE_URL}${path}">`,
+    missing || !released ? '<meta name="robots" content="noindex">' : "",
+    '<link rel="icon" href="/favicon.svg" type="image/svg+xml">',
+    '<link rel="apple-touch-icon" href="/apple-touch-icon.png">',
+    '<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">',
+    '<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0a0a0a">',
+    '<link rel="stylesheet" href="/site.css">',
+    '<script type="module" src="/page.ts"></script>',
+  ].filter(Boolean).join("\n  ");
+}
+
+export function fillParts({ html, path, released = isReleased }: { html: string; path: string; released?: boolean }): string {
+  const page = html.replace(/<!--(.*?)-->/gs, (_, marker: string) => {
+    switch (marker) {
+      case "head": return head({ path, released });
+      case "header": return header;
+      case "footer": return footer;
+      case "more-from-hub-nexus": return moreFromHubNexus({ self: "pdf" });
+      default: throw new Error(`Unknown site marker "${marker}" in ${path}`);
+    }
+  });
+  return openOutboundLinksInNewTab(page, SITE_URL);
+}
+
+export function robotsTxt(): string {
+  return `User-agent: *
+Allow: /
+Sitemap: ${SITE_URL}/sitemap.xml
+`;
+}
+
+export function sitemapXml(): string {
+  const urls = ["/", "/about/"].map(path => `  <url><loc>${SITE_URL}${path}</loc></url>`);
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls.join("\n")}
+</urlset>
+`;
+}
