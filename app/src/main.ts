@@ -68,6 +68,7 @@ export function bootApp(options?: { container?: HTMLElement; browserWindow?: App
     if (result.status === "cancelled") mounted.showStart();
     if (result.status !== "open") return;
     await recentFiles.record({ id: `${file.name}:${file.size}:${file.lastModified}`, name: file.name, openedAtIso: now().toISOString(), sizeBytes: file.size });
+    mounted.refreshRecentFiles();
   };
   const backToStart = async () => {
     if (!await reader.mayClose()) return;
@@ -86,7 +87,7 @@ export function bootApp(options?: { container?: HTMLElement; browserWindow?: App
   });
   const reader = createReader({
     container: mounted.getViewportElement(),
-    fillAndSign: mounted.getTabPanelElement("fill-and-sign"),
+    fillAndSign: mounted.getPanelElement(),
     signatures: createSignatures({ storage: rawStorage, locks }),
     now,
   });

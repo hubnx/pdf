@@ -1,11 +1,11 @@
-// Plan (Pages › The app's screens): "Start (open, drop, recent) · the document with one side panel of three tabs: Fill & sign, Signatures (the report), Ask others (R2)".
 import { hasPdfHeader, PDF_HEADER_SCAN_BYTES } from "../document/pdf-header.ts";
+import { productSite } from "../product.ts";
 import type { ThemePreference } from "../theme/tokens.ts";
 import { words } from "../words.ts";
 import { elementMaker } from "./element.ts";
+import { makeIcon } from "./icons.ts";
 import type { RecentFileEntry, RecentFilesStore } from "./recent-files.ts";
 
-export type SidePanelTab = "fill-and-sign" | "signatures" | "ask-others";
 export type ShellScreen = "start" | "document";
 
 export interface AppShellOptions {
@@ -23,16 +23,14 @@ export interface AppShell {
   showStart(options?: { message?: string }): void;
   chooseFile(): void;
   showDocument(options: { fileName: string }): void;
+  refreshRecentFiles(): void;
   setRecentNotice(message: string | null): void;
   setThemePreference(preference: ThemePreference): void;
-  selectTab(tab: SidePanelTab): void;
-  getActiveTab(): SidePanelTab;
   getViewportElement(): HTMLElement;
-  getTabPanelElement(tab: SidePanelTab): HTMLElement;
+  getPanelElement(): HTMLElement;
   destroy(): void;
 }
 
-const tabs: readonly [SidePanelTab, string][] = [["fill-and-sign", words.tabs.fillAndSign], ["signatures", words.tabs.signatures], ["ask-others", words.tabs.askOthers]];
 const themeOptions: readonly [ThemePreference, string][] = [["system", words.theme.system], ["light", words.theme.light], ["dark", words.theme.dark]];
 
 /** Reads only the first bytes, since a file's name and type can be wrong. */
@@ -51,9 +49,21 @@ export function mountAppShell(options: AppShellOptions): AppShell {
     element("button", { type: "button", class: className, ...attributes }, label);
 
   const backButton = button("button-secondary", words.document.backToStart);
+  backButton.prepend(makeIcon({ ownerDocument, name: "back" }));
+  const homeLink = element("a", { class: "product-link", href: productSite, rel: "noopener noreferrer" },
+    element("img", { src: `${import.meta.env.BASE_URL}favicon.svg`, alt: "", width: "28", height: "28" }), words.appTitle);
   const fileNameHeading = element("h1", { class: "document-filename" });
   const themeSelect = element("select", { class: "theme-select" }, ...themeOptions.map(([value, label]) => element("option", { value }, label)));
   themeSelect.value = options.initialThemePreference ?? "system";
+
+  const footer = element("footer", { class: "shell-footer" },
+    element("a", { href: `${productSite}about/` }, words.footer.about),
+    element("a", { href: `${productSite}feedback/` }, words.footer.feedback),
+    element("a", { href: `${productSite}privacy/` }, words.footer.privacy),
+    element("a", { href: `${productSite}terms/` }, words.footer.terms),
+    element("a", { href: "licenses/" }, words.footer.licenses),
+    element("label", { class: "theme-control" }, words.theme.label, themeSelect),
+  );
 
   // Hidden input takes no keyboard focus; the visible Open button triggers it.
   const fileInput = element("input", { type: "file", accept: "application/pdf,.pdf", tabindex: "-1", "aria-hidden": "true", hidden: true });
@@ -62,60 +72,51 @@ export function mountAppShell(options: AppShellOptions): AppShell {
   const dropZone = element("div", { class: "drop-zone" }, element("p", { class: "drop-prompt" }, words.start.dropPrompt), fileInput, openButton, dropError);
 
   const recentNotice = element("p", { class: "recent-notice", role: "status", hidden: true });
-  const recentEmpty = element("p", { class: "recent-empty" }, words.start.recentEmpty);
   const recentList = element("ul", { class: "recent-list" });
+  const recentSection = element("section", { class: "recent-section", "aria-labelledby": "recent-files-heading" },
+    element("h2", { class: "recent-heading", id: "recent-files-heading" }, words.start.recentHeading), recentNotice, recentList);
   const startMain = element(
     "main",
     { class: "shell-start", tabindex: "-1" },
-    element("h1", { class: "start-title" }, words.appTitle),
+    element("h1", { class: "start-title" }, words.start.title),
     dropZone,
-    element("section", { class: "recent-section", "aria-labelledby": "recent-files-heading" }, element("h2", { class: "recent-heading", id: "recent-files-heading" }, words.start.recentHeading), recentNotice, recentEmpty, recentList),
+    element("p", { class: "start-privacy" }, words.start.privacy),
+    recentSection,
   );
 
   const viewport = element("main", { class: "document-viewport", tabindex: "-1", "aria-label": words.document.viewportLabel });
-  const tabButtons = {} as Record<SidePanelTab, HTMLButtonElement>;
-  const tabPanels = {} as Record<SidePanelTab, HTMLElement>;
-  const tablist = element("div", { class: "tablist", role: "tablist", "aria-label": words.document.sidePanelLabel });
-  for (const [tab, label] of tabs) {
-    const tabButton = button("tab", label, { id: `tab-${tab}`, role: "tab", "aria-controls": `panel-${tab}` });
-    tabButton.addEventListener("click", () => selectTab(tab), { signal });
-    tabButtons[tab] = tabButton;
-    tablist.append(tabButton);
-    tabPanels[tab] = element("section", { class: "tabpanel", id: `panel-${tab}`, role: "tabpanel", "aria-labelledby": tabButton.id, tabindex: "0" }, ...(tab === "ask-others" ? [element("p", { class: "panel-notice" }, words.tabs.askOthersNotice)] : []));
-  }
-  const documentScreen = element("div", { class: "shell-document" }, viewport, element("aside", { class: "side-panel", "aria-label": words.document.sidePanelLabel }, tablist, ...tabs.map(([tab]) => tabPanels[tab])));
+  const panel = element("div");
+  const documentScreen = element("div", { class: "shell-document" }, viewport,
+    element("aside", { class: "side-panel", "aria-label": words.document.sidePanelLabel }, panel));
   container.replaceChildren(
     element(
       "div",
       { class: "shell" },
       element("a", { class: "skip-link", href: "#main-content" }, words.skipToContent),
-      element("header", { class: "shell-header" }, backButton, fileNameHeading, element("label", { class: "theme-control" }, element("span", {}, words.theme.label), themeSelect)),
+      element("header", { class: "shell-header" }, backButton, homeLink, fileNameHeading),
       startMain,
+      footer,
       documentScreen,
     ),
   );
 
-  let activeTab: SidePanelTab = "fill-and-sign";
   let dragDepth = 0;
   let fileCheckSequence = 0;
 
-  function selectTab(tab: SidePanelTab): void {
-    activeTab = tab;
-    for (const [candidate] of tabs) {
-      const selected = candidate === tab;
-      tabButtons[candidate].setAttribute("aria-selected", String(selected));
-      tabButtons[candidate].tabIndex = selected ? 0 : -1;
-      tabPanels[candidate].hidden = !selected;
-    }
-  }
-
   function renderRecentFiles(): void {
+    if (signal.aborted || startMain.hidden) return;
     const entries = recentFiles.list();
-    recentEmpty.hidden = entries.length > 0 || !recentNotice.hidden;
+    const focused = ownerDocument.activeElement;
+    const hadFocus = recentList.contains(focused);
+    recentSection.hidden = entries.length === 0 && recentNotice.hidden;
     recentList.hidden = entries.length === 0;
     recentList.replaceChildren(...entries.map((entry) =>
       element("li", { class: "recent-item" }, button("recent-open", entry.name, { "data-open-recent-id": entry.id }), button("recent-remove", words.start.removeRecent, { "data-remove-recent-id": entry.id, "aria-label": `${words.start.removeRecent} ${entry.name}` })),
     ));
+    if (hadFocus) {
+      const buttons = [...recentList.querySelectorAll("button")];
+      (buttons.find((item) => item.isEqualNode(focused)) ?? openButton).focus();
+    }
   }
 
   function setRecentNotice(message: string | null): void {
@@ -127,11 +128,13 @@ export function mountAppShell(options: AppShellOptions): AppShell {
   function setScreen(screen: ShellScreen, fileName?: string): void {
     fileCheckSequence += 1;
     const onStart = screen === "start";
-    startMain.hidden = !onStart;
+    // A filled PDF lives in this tab until the person downloads a copy.
+    homeLink.target = onStart ? "" : "_blank";
+    startMain.hidden = footer.hidden = !onStart;
     documentScreen.hidden = backButton.hidden = fileNameHeading.hidden = onStart;
     if (fileName !== undefined) fileNameHeading.textContent = fileName;
     if (onStart) { startMain.id = "main-content"; viewport.removeAttribute("id"); dropError.hidden = true; renderRecentFiles(); }
-    else { startMain.removeAttribute("id"); viewport.id = "main-content"; }
+    else { startMain.removeAttribute("id"); viewport.id = "main-content"; backButton.focus(); }
   }
 
   function showStart({ message }: { message?: string } = {}): void {
@@ -162,9 +165,7 @@ export function mountAppShell(options: AppShellOptions): AppShell {
     const target = (event.target as Element | null)?.closest("button");
     if (!target) return;
     if (target.dataset.removeRecentId) {
-      void recentFiles.remove(target.dataset.removeRecentId).then(() => {
-        if (!signal.aborted) renderRecentFiles();
-      });
+      void recentFiles.remove(target.dataset.removeRecentId).then(renderRecentFiles);
     } else if (target.dataset.openRecentId) {
       const entry = recentFiles.list().find((item) => item.id === target.dataset.openRecentId);
       if (entry) onOpenRecent?.(entry);
@@ -177,30 +178,17 @@ export function mountAppShell(options: AppShellOptions): AppShell {
   dropZone.addEventListener("dragleave", () => { dragDepth = Math.max(0, dragDepth - 1); if (dragDepth === 0) delete dropZone.dataset.dragOver; }, { signal });
   dropZone.addEventListener("drop", (event) => { event.preventDefault(); dragDepth = 0; delete dropZone.dataset.dragOver; void handleFile(event.dataTransfer?.files?.[0]); }, { signal });
 
-  tablist.addEventListener("keydown", (event) => {
-    const index = tabs.findIndex(([tab]) => tab === activeTab);
-    const count = tabs.length;
-    const nextIndex = { ArrowRight: (index + 1) % count, ArrowLeft: (index + count - 1) % count, Home: 0, End: count - 1 }[event.key];
-    if (nextIndex === undefined) return;
-    event.preventDefault();
-    const nextTab = tabs[nextIndex]![0];
-    selectTab(nextTab);
-    tabButtons[nextTab].focus();
-  }, { signal });
-
-  selectTab(activeTab);
   setScreen("start");
 
   return {
     showStart,
     chooseFile,
     showDocument: ({ fileName }) => setScreen("document", fileName),
+    refreshRecentFiles: renderRecentFiles,
     setRecentNotice,
     setThemePreference(preference) { themeSelect.value = preference; },
-    selectTab,
-    getActiveTab: () => activeTab,
     getViewportElement: () => viewport,
-    getTabPanelElement: (tab) => tabPanels[tab],
+    getPanelElement: () => panel,
     destroy() { listeners.abort(); container.replaceChildren(); },
   };
 }

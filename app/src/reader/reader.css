@@ -2,13 +2,16 @@
    `:where` keeps this weaker than every rule of pdf.js's own. */
 :where(.pdfViewer, .pdfViewer *), :where(.pdfViewer *)::before, :where(.pdfViewer *)::after { box-sizing: content-box; }
 
+.pdfViewer .page { --hubnx-focus-ring: var(--hubnx-focus-ring-on-paper); }
+
 /* On a document the window stands still and the pages scroll inside it. */
 .shell:has(> .shell-document:not([hidden])) { height: 100dvh; }
-.shell-document { grid-template-rows: minmax(0, 1fr) auto; }
+.shell-document { grid-template-rows: 1fr auto; }
 .shell-document .side-panel { max-height: 40dvh; overflow: auto; }
 
-.document-viewport:has(> .reader-pages) { display: flex; flex-direction: column; min-height: 0; padding: 0; overflow: hidden; }
-.reader-pages { position: relative; flex: 1; min-height: 0; }
+/* Let the row grow with a wrapped toolbar or warning, keeping part of the page in view. */
+.document-viewport:has(> .reader-pages) { display: flex; flex-direction: column; min-height: min-content; padding: 0; overflow: hidden; }
+.reader-pages { position: relative; flex: 1; min-height: 8rem; }
 .page-scroller { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; }
 .page-scroller:focus-visible { outline-offset: calc(-1 * var(--hubnx-focus-ring-width)); }
 
@@ -28,6 +31,6 @@
 .reader-note { background: var(--hubnx-surface); color: var(--hubnx-text-primary); }
 
 @media (min-width: 640px) {
-  .shell-document { grid-template-rows: minmax(0, 1fr); }
+  .shell-document { grid-template-rows: 1fr; }
   .shell-document .side-panel { max-height: none; }
 }

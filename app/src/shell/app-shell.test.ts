@@ -1,13 +1,15 @@
 // @vitest-environment happy-dom
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { afterEach, expect, test, vi } from "vitest";
+import type { Window as TestWindow } from "happy-dom";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import viteConfig from "../../vite.config.ts";
 import { bootApp } from "../main.ts";
+import { askBeforeClosing } from "../reader/close-dialog.ts";
 import * as reader from "../reader/reader.ts";
 import { defaultSettings, resetSettings, saveSettings } from "../settings/settings.ts";
 import { words } from "../words.ts";
-import { mountAppShell, type AppShell, type SidePanelTab } from "./app-shell.ts";
+import { mountAppShell, type AppShell } from "./app-shell.ts";
 import { createRecentFilesStore, recentFilesStorageKey, type RecentFileEntry } from "./recent-files.ts";
 
 const fixedLastModified = 1_766_232_000_000;
@@ -71,19 +73,22 @@ function fakeStorage(initial?: Record<string, string>): Storage {
   };
 }
 
-test("Rule: start screen renders words.ts copy, skip link without HTML duplication, non-focusable file input, and Vite strictPort", async () => {
+test("Rule: start screen renders words.ts copy, skip link without HTML duplication, non-focusable file input, and Vite strictPort", () => {
   expect(Object.isFrozen(words)).toBe(true);
   expect(Object.isFrozen(words.start)).toBe(true);
 
-  const { container, recentFiles } = mount();
+  const { container } = mount();
+  expect(container.querySelector("main h1")?.textContent).toBe("Fill in and sign a PDF");
+  expect(container.querySelector(".drop-prompt")?.textContent).toBe("Drop a PDF here, or open one from this device.");
+  expect(container.querySelector(".drop-zone + p")?.textContent).toBe("Your PDF stays on this device. Nothing is uploaded.");
   const visibleText = container.textContent ?? "";
   for (const phrase of [
     words.skipToContent,
     words.appTitle,
     words.start.dropPrompt,
     words.start.openButton,
-    words.start.recentHeading,
-    words.start.recentEmpty,
+    words.start.title,
+    words.start.privacy,
     words.theme.label,
     words.theme.light,
     words.theme.dark,
@@ -108,54 +113,211 @@ test("Rule: start screen renders words.ts copy, skip link without HTML duplicati
   const inputClick = vi.spyOn(fileInput, "click");
   container.querySelector<HTMLButtonElement>(".button-primary")?.click();
   expect(inputClick).toHaveBeenCalledTimes(1);
+});
 
-  await recentFiles.record(fixtureRecent("doc-1", "contract.pdf"));
-  activeShell?.showStart();
-  expect(container.querySelector(".recent-open")?.textContent).toBe("contract.pdf");
-  container.querySelector<HTMLButtonElement>(".recent-remove")?.click();
+test("Back keeps the answers in the open PDF until the person confirms closing it", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const answer = document.createElement("input");
+  const close = vi.fn(() => answer.remove());
+  vi.spyOn(reader, "createReader").mockImplementation(({ container }) => ({
+    async mayClose() {
+      return !answer.value || await askBeforeClosing({ ownerDocument: document, fileName: "form.pdf" }) === "close";
+    },
+    async open() { container.append(answer); return { status: "open" }; },
+    close,
+  }));
+  activeShell = bootApp({ container, browserWindow: { document, matchMedia: window.matchMedia.bind(window), localStorage: fakeStorage() } });
+  dispatchDrop(container.querySelector<HTMLElement>(".drop-zone")!, fixtureFile("form.pdf"));
+  await vi.waitFor(() => expect(answer.isConnected).toBe(true), { timeout: 10_000 });
+  answer.value = "My answer";
+  answer.dispatchEvent(new Event("input", { bubbles: true }));
+  const back = container.querySelector<HTMLButtonElement>("header button")!;
+  const footer = container.querySelector("footer")!;
+  back.click();
+  expect(close).not.toHaveBeenCalled();
+  const question = document.querySelector("dialog[open]")!;
+  expect(question.textContent).toContain(words.reader.close.prompt("form.pdf"));
+  expect(question.textContent).toContain(words.reader.close.title);
+  const cancel = question.querySelector("button")!;
+  expect(cancel.textContent).toBe(words.reader.close.choices["keep-working"]);
+  cancel.click();
+  expect(document.querySelector("dialog[open]")).toBeNull();
+  expect(close).not.toHaveBeenCalled();
+  expect(footer.hidden).toBe(true);
+  expect(activeShell.getViewportElement().querySelector("input")?.value).toBe("My answer");
+  back.click();
+  const discard = document.querySelectorAll<HTMLButtonElement>("dialog[open] button")[1]!;
+  expect(discard.textContent).toBe(words.reader.close.choices.close);
+  discard.click();
+  await vi.waitFor(() => expect(close).toHaveBeenCalledTimes(1), { timeout: 10_000 });
+  expect(answer.isConnected).toBe(false);
+  expect(footer.hidden).toBe(false);
+  expect(document.activeElement).toBe(container.querySelector(".shell-start"));
+});
+
+test.each(["recent-open", "recent-remove"])("refreshing Recent files keeps focus on the same file and action (%s)", async (action) => {
+  const older = fixtureRecent("older", "form.pdf");
+  const { container, shell, recentFiles } = mount([older]);
+  const buttons = () => container.querySelectorAll<HTMLButtonElement>(`.${action}`);
+  buttons()[0]!.focus();
+  await recentFiles.record(fixtureRecent("newer", "form.pdf"));
+  shell.refreshRecentFiles();
+  expect(buttons()).toHaveLength(2);
+  expect(document.activeElement).toBe(buttons()[1]);
+  await recentFiles.remove(older.id);
+  shell.refreshRecentFiles();
+  expect(buttons()).toHaveLength(1);
+  expect(document.activeElement).toBe(container.querySelector(".button-primary"));
+});
+
+test.each(["before Back", "after Back"])("the first PDF recorded %s reveals Recent files and removing it hides the list", async (timing) => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const storage = fakeStorage();
+  vi.spyOn(reader, "createReader").mockReturnValue({ mayClose: async () => true, open: async () => ({ status: "open" }), close: vi.fn() });
+  let waitingForLock = false;
+  let release!: () => void;
+  const unlocked = new Promise<void>((resolve) => { release = resolve; });
+  const request = async <T>(name: string, write: () => T): Promise<Awaited<T>> => {
+    if (name === recentFilesStorageKey) {
+      waitingForLock = true;
+      await unlocked;
+    }
+    return await write();
+  };
+  activeShell = bootApp({
+    container,
+    browserWindow: { document, matchMedia: window.matchMedia.bind(window), localStorage: storage, navigator: { locks: { request } } },
+  });
+  const section = container.querySelector<HTMLElement>(".recent-section")!;
+  expect(section.hidden).toBe(true);
+  dispatchDrop(container.querySelector<HTMLElement>(".drop-zone")!, fixtureFile("contract.pdf"));
+  const back = container.querySelector<HTMLButtonElement>("header button")!;
+  await vi.waitFor(() => expect(waitingForLock).toBe(true), { timeout: 10_000 });
+  expect(back.hidden).toBe(false);
+  if (timing === "after Back") {
+    back.click();
+    await vi.waitFor(() => expect(back.hidden).toBe(true), { timeout: 10_000 });
+    expect(section.hidden).toBe(true);
+  }
+  release();
+  await vi.waitFor(() => expect(storage.getItem(recentFilesStorageKey)).toContain("contract.pdf"), { timeout: 10_000 });
+  if (timing === "before Back") {
+    back.click();
+    await vi.waitFor(() => expect(back.hidden).toBe(true), { timeout: 10_000 });
+  }
+  expect(section.hidden).toBe(false);
+  expect(section.querySelector("h2")?.textContent).toBe(words.start.recentHeading);
+  expect(section.querySelector(".recent-open")?.textContent).toBe("contract.pdf");
+  const remove = section.querySelector<HTMLButtonElement>(".recent-remove")!;
+  remove.focus();
+  remove.click();
   await vi.waitFor(() => {
-    expect(recentFiles.list()).toEqual([]);
-    expect(container.querySelector<HTMLElement>(".recent-empty")?.hidden).toBe(false);
+    expect(storage.getItem(recentFilesStorageKey)).toBe("[]");
+    expect(section.hidden).toBe(true);
+    expect(document.activeElement).toBe(container.querySelector(".button-primary"));
   }, { timeout: 10_000 });
 });
 
-test("Rule: document screen shows one side panel with three keyboard-navigable tabs", () => {
+test("the product link opens a separate tab only while editing a PDF", () => {
+  styleShell(640, 460);
   const { container, shell } = mount();
-  shell.showDocument({ fileName: "agreement.pdf" });
+  const link = container.querySelector<HTMLAnchorElement>("header a")!;
+  expect(link.target).toBe("");
+  shell.showDocument({ fileName: "answers.pdf" });
+  expect(getComputedStyle(link).display).toBe("inline-flex");
+  expect(link.target).toBe("_blank");
+  expect(link.relList.contains("noopener")).toBe(true);
+  shell.showStart();
+  expect(link.target).toBe("");
+});
 
-  expect(container.querySelectorAll("aside").length).toBe(1);
-  const tabs = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
-  expect(tabs.map((tab) => tab.textContent)).toEqual([
-    words.tabs.fillAndSign,
-    words.tabs.signatures,
-    words.tabs.askOthers,
+function styleShell(width: number, height: number) {
+  const viewport = (window as unknown as TestWindow).happyDOM;
+  const original = { width: window.innerWidth, height: window.innerHeight };
+  viewport.setViewport({ width, height });
+  const style = document.createElement("style");
+  style.textContent = readFileSync(resolve(import.meta.dirname, "app-shell.css"), "utf8")
+    + readFileSync(resolve(import.meta.dirname, "../reader/reader.css"), "utf8");
+  document.head.append(style);
+  onTestFinished(() => { style.remove(); viewport.setViewport(original); });
+}
+
+test.each([320, 640])("the reader row grows with its contents and reserves space for pages at %i px", (width) => {
+  styleShell(width, 460);
+  const { shell } = mount();
+  shell.showDocument({ fileName: "damaged.pdf" });
+  const viewport = shell.getViewportElement();
+  const pages = document.createElement("div");
+  pages.className = "reader-pages";
+  viewport.append(pages);
+  expect(getComputedStyle(pages).minHeight).toBe("128px");
+  expect(getComputedStyle(viewport).minHeight).toBe("min-content");
+  expect(getComputedStyle(viewport.parentElement!).gridTemplateRows).toBe(width < 640 ? "1fr auto" : "1fr");
+});
+
+test.each([320, 639, 640])("the header fits a long filename at %i px and hides the product below 640 px only on a document", (width) => {
+  styleShell(width, 460);
+  const { container, shell } = mount();
+  const header = container.querySelector("header")!;
+  const link = header.querySelector("a")!;
+  expect(link.href).toBe("https://pdf.hubnx.com/");
+  expect(link.textContent).toBe(words.appTitle);
+  const icon = link.querySelector("img")!;
+  expect(icon.getAttribute("src")).toBe(`${import.meta.env.BASE_URL}favicon.svg`);
+  expect([icon.alt, icon.width, icon.height]).toEqual(["", 28, 28]);
+  const back = header.querySelector("button")!;
+  const heading = header.querySelector("h1")!;
+  expect(back.hidden).toBe(true);
+  expect(heading.hidden).toBe(true);
+  const fileName = "a".repeat(200) + ".pdf";
+  shell.showDocument({ fileName });
+  expect([...header.children]).toEqual([back, link, heading]);
+  expect(back.hidden).toBe(false);
+  expect(document.activeElement).toBe(back);
+  expect(back.textContent).toBe("Back");
+  expect(back.querySelector("svg")).not.toBeNull();
+  expect(heading.hidden).toBe(false);
+  expect(heading.textContent).toBe(fileName);
+  expect(getComputedStyle(link).display).toBe(width < 640 ? "none" : "inline-flex");
+  expect(getComputedStyle(heading)).toMatchObject({ minWidth: "0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" });
+  shell.showStart();
+  expect(getComputedStyle(link).display).toBe("inline-flex");
+});
+
+test("the footer links and theme choice are available only on the start screen", () => {
+  const { container, shell } = mount();
+  const footer = container.querySelector("footer")!;
+  expect(footer.hidden).toBe(false);
+  expect([...footer.querySelectorAll("a")].map((link) => [link.textContent, link.getAttribute("href"), link.target])).toEqual([
+    ["About", "https://pdf.hubnx.com/about/", ""],
+    ["Feedback", "https://pdf.hubnx.com/feedback/", ""],
+    ["Privacy", "https://pdf.hubnx.com/privacy/", ""],
+    ["Terms", "https://pdf.hubnx.com/terms/", ""],
+    ["Open-source licenses", "licenses/", ""],
   ]);
+  expect(footer.querySelector("label")?.textContent).toContain(words.theme.label);
+  expect(footer.querySelector("select")).not.toBeNull();
+  shell.showDocument({ fileName: "agreement.pdf" });
+  expect(footer.hidden).toBe(true);
+  expect(container.querySelector("header select")).toBeNull();
+  container.querySelector<HTMLButtonElement>("header button")!.click();
+  expect(footer.hidden).toBe(false);
+});
 
-  const tabIds: SidePanelTab[] = ["fill-and-sign", "signatures", "ask-others"];
-  for (const [index, tabId] of tabIds.entries()) {
-    const tab = tabs[index]!;
-    const panel = shell.getTabPanelElement(tabId);
-    expect(tab.getAttribute("aria-controls")).toBe(panel.id);
-    expect(panel.getAttribute("aria-labelledby")).toBe(tab.id);
-    expect(panel.hidden).toBe(tabId !== "fill-and-sign");
-  }
-
-  const tablist = container.querySelector<HTMLElement>('[role="tablist"]')!;
-  const press = (key: string) => tablist.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
-  press("ArrowRight");
-  expect(shell.getActiveTab()).toBe("signatures");
-  expect(document.activeElement).toBe(tabs[1]);
-
-  press("End");
-  expect(shell.getActiveTab()).toBe("ask-others");
-  expect(shell.getTabPanelElement("ask-others").textContent).toContain(words.tabs.askOthersNotice);
-
-  press("ArrowRight");
-  expect(shell.getActiveTab()).toBe("fill-and-sign");
-  press("ArrowLeft");
-  expect(shell.getActiveTab()).toBe("ask-others");
-  press("Home");
-  expect(shell.getActiveTab()).toBe("fill-and-sign");
+test("the reader mounts its tools in the only panel, with no tabs", () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const createReader = vi.spyOn(reader, "createReader");
+  activeShell = bootApp({ container, browserWindow: { document, matchMedia: window.matchMedia.bind(window), localStorage: fakeStorage() } });
+  activeShell.showDocument({ fileName: "agreement.pdf" });
+  expect(container.querySelectorAll("aside")).toHaveLength(1);
+  expect(container.querySelector('[role="tab"], [role="tablist"], [role="tabpanel"]')).toBeNull();
+  const { fillAndSign } = createReader.mock.calls[0]![0];
+  expect(fillAndSign).toBe(activeShell.getPanelElement());
+  fillAndSign.append("Tools for this PDF");
+  expect(container.querySelector('aside[aria-label="Tools"]')?.textContent).toBe("Tools for this PDF");
 });
 
 test("Rule: non-PDF drops are refused with a plain message while valid PDFs, callbacks, and destroy work", async () => {
@@ -264,6 +426,7 @@ test("Rule: blocked or corrupt localStorage never stops mounting and shows the s
   activeShell = bootApp({ container: blockedContainer, browserWindow: blockedWindow });
   expect(blockedContainer.querySelectorAll(".recent-item").length).toBe(0);
   const blockedNotice = blockedContainer.querySelector<HTMLElement>(".recent-notice");
+  expect(blockedNotice?.closest("section")?.hidden).toBe(false);
   expect(blockedNotice?.hidden).toBe(false);
   expect(blockedNotice?.textContent).toBe(words.start.recentStorageError);
   const themeSelect = blockedContainer.querySelector<HTMLSelectElement>(".theme-select")!;

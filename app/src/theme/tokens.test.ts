@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import { readFileSync } from "node:fs";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 import { contrastRatio, parseHexColour, relativeLuminance } from "./contrast.ts";
 import { colourTokens, toCssCustomProperties } from "./tokens.ts";
 
@@ -32,6 +33,24 @@ for (const theme of ["light", "dark"] as const) {
     [colours.reportInvalidText, colours.reportInvalidBackground],
   ] as const;
 
+  test(`${theme} focus stays visible on white PDF paper`, () => {
+    const style = document.createElement("style");
+    style.textContent = stylesheet + readFileSync(`${import.meta.dirname}/../reader/reader.css`, "utf8");
+    const viewer = document.createElement("div");
+    viewer.className = "pdfViewer";
+    viewer.dataset.theme = theme;
+    const page = document.createElement("div");
+    page.className = "page";
+    viewer.append(page);
+    document.body.append(style, viewer);
+    onTestFinished(() => { style.remove(); viewer.remove(); });
+    const ring = (element: HTMLElement) => getComputedStyle(element).getPropertyValue("--hubnx-focus-ring");
+    expect(ring(viewer)).toBe(colours.focusRing);
+    const paperRing = ring(page);
+    expect(paperRing).toBe(colours.focusRingOnPaper);
+    expect(contrastRatio(paperRing, "#ffffff")).toBeGreaterThanOrEqual(3);
+  });
+
   test(`${theme} text, controls and focus meet WCAG 2.2 AA and decision 14 on every ground`, () => {
     const minimumAccent = theme === "light" ? 5.02 : 9.14;
     for (const ground of [colours.canvas, colours.surface, colours.surfaceRaised]) {
@@ -57,7 +76,7 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
-const stylesheet = readFileSync(new URL("./tokens.css", import.meta.url), "utf8");
+const stylesheet = readFileSync(`${import.meta.dirname}/tokens.css`, "utf8");
 
 function propertiesFor(...matchingSelectors: string[]) {
   const properties: Record<string, string> = {};

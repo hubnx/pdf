@@ -6,14 +6,22 @@ export const words = Object.freeze({
   skipToContent: "Skip to content",
   cancel: "Cancel",
   start: Object.freeze({
+    title: "Fill in and sign a PDF",
     openButton: "Open a PDF",
-    dropPrompt: "Drop a PDF here or open a file — nothing leaves your computer",
+    dropPrompt: "Drop a PDF here, or open one from this device.",
+    privacy: "Your PDF stays on this device. Nothing is uploaded.",
     notPdfError: "Only PDF files can be opened here.",
     recentHeading: "Recent files",
-    recentEmpty: "No recent files yet",
     recentStorageError: "Recent files could not be read from browser storage.",
     removeRecent: "Remove",
-    chooseAgain: (fileName: string) => `Choose ${fileName} again to open it. hubnx PDF keeps no copy of your files.`,
+    chooseAgain: (fileName: string) => `Choose ${fileName} again to open it. ${productName} keeps no copy of your files.`,
+  }),
+  footer: Object.freeze({
+    about: "About",
+    feedback: "Feedback",
+    privacy: "Privacy",
+    terms: "Terms",
+    licenses: "Open-source licenses",
   }),
   theme: Object.freeze({ label: "Theme", light: "Light", dark: "Dark", system: "System" }),
   reader: Object.freeze({
@@ -109,12 +117,7 @@ export const words = Object.freeze({
     keep: "Keep it on this device for next time",
     keepNote: "It stays in this app on this device and is never uploaded.",
   }),
-  document: Object.freeze({ backToStart: "Start", viewportLabel: "Document", sidePanelLabel: "Tools" }),
-  tabs: Object.freeze({
-    fillAndSign: "Fill & sign",
-    signatures: "Signatures",
-    askOthers: "Ask others",
-    askOthersNotice:
-      "Ask others to sign arrives in Release 2. Everything in Release 1 stays on your computer.",
+  document: Object.freeze({
+    backToStart: "Back", viewportLabel: "Document", sidePanelLabel: "Tools",
   }),
 } as const);
