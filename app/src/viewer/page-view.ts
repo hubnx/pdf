@@ -99,11 +99,16 @@ export function showPages({ container, document, label, onChange, onMarksChange,
   viewer.setDocument(pdf);
 
   // pdf.js fits the pages to the window only once. This fits them again when a phone is turned or the window changes size.
-  const resized = new ResizeObserver(() => {
+  function fit(): void {
+    const { activeElement } = scroller.ownerDocument;
     const zoom = viewer.currentScaleValue;
-    if (Number.isNaN(Number(zoom))) viewer.currentScaleValue = zoom;
+    // Setting the zoom closes the text box that is being typed in, even when it stays the same, and a phone's keyboard can
+    // be what changed the size. So the pages wait until the person has finished there.
+    if (activeElement?.matches(".freeTextEditor [contenteditable=true]")) activeElement.addEventListener("focusout", fit, { once: true, signal });
+    else if (Number.isNaN(Number(zoom))) viewer.currentScaleValue = zoom;
     viewer.update();
-  });
+  }
+  const resized = new ResizeObserver(fit);
   // A scroll bar that comes and goes changes only the content box, and fitting to that might never settle.
   resized.observe(scroller, { box: "border-box" });
   signal.addEventListener("abort", () => resized.disconnect());

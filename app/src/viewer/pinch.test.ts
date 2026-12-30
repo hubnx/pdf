@@ -222,6 +222,31 @@ test("Rule: the list shows the pinch percent until a named zoom fits the pages a
   expect(list.selectedOptions[0]?.textContent).toBe("105%");
 });
 
+test("Rule: a text box stays open while a phone's keyboard changes the window, and a new width waits for the end of the typing", async () => {
+  const resize = watchResize();
+  const { view, draw, scroller } = await pages();
+  const layer = await draw();
+  await view.marks.addInView(text);
+  const box = layer.querySelector<HTMLElement>(".freeTextEditor .internal")!;
+  box.focus();
+  const before = view.getState().zoom;
+  Object.defineProperty(scroller, "clientWidth", { value: 440 });
+  resize();
+  expect(layer.contains(box)).toBe(true);
+  expect(view.getState().zoom).toBe(before);
+  box.textContent = "Ada";
+  resize();
+  expect(document.activeElement).toBe(box);
+  box.blur();
+  expect(view.getState().zoom).toBeGreaterThan(before);
+  expect(box.textContent).toBe("Ada");
+  // A mark that is only selected has the focus too, and holds nothing up.
+  box.closest<HTMLElement>(".freeTextEditor")!.focus();
+  Object.defineProperty(scroller, "clientWidth", { value: 320 });
+  resize();
+  expect(view.getState().zoom).toBe(before);
+});
+
 test("Rule: closing the PDF removes even the listeners for a pinch in progress", async () => {
   const { view, scroller, move } = await pages();
   expect(touch(scroller, "touchstart", 100)).toBe(false);
