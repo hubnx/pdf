@@ -104,6 +104,25 @@ test("each real page describes itself and has its own canonical address", () => 
   }
 });
 
+test("a link to a real page shows the page's own title and description with our picture, and the phone app's pages carry none of it", () => {
+  const picture = readFileSync(join(outDir, "share.png"));
+  // A PNG says its width and height right after its first words.
+  const size = [picture.readUInt32BE(16), picture.readUInt32BE(20)].map(String);
+  for (const [path, page] of pages) {
+    const said = (name: string) => page.querySelector(`meta[property="og:${name}"]`)?.getAttribute("content");
+    if (path === "/404.html") {
+      expect(said("title")).toBeUndefined();
+      continue;
+    }
+    expect([said("title"), said("description"), said("url")]).toEqual([
+      page.title, page.querySelector('meta[name="description"]')!.getAttribute("content"), SITE_URL + path,
+    ]);
+    expect([said("image"), said("image:width"), said("image:height")]).toEqual([`${SITE_URL}/share.png`, ...size]);
+    expect(said("image:alt")).toBeTruthy();
+    expect(fillParts({ html: "<!--head-->", path, phone: true })).not.toContain("og:");
+  }
+});
+
 test("all pages opt out of indexing before release and only the missing page does afterwards", () => {
   const noindex = 'meta[name="robots"][content="noindex"]';
   for (const [path, page] of pages) {

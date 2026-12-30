@@ -19,11 +19,33 @@ const footer = ({ phone }: { phone: boolean }) => `<footer>
     <a href="/app/licenses/">Open-source licenses</a>
   </footer>`;
 
-function head({ path, released, phone }: { path: string; released: boolean; phone: boolean }): string {
+/** What a link to a page shows in a message or a post: the page's own title and description, and one picture for all of them. */
+function shareTags({ html, path }: { html: string; path: string }): string[] {
+  const [, title = ""] = html.match(/<title>(.*?)<\/title>/) ?? [];
+  const [, description = ""] = html.match(/<meta name="description" content="(.*?)">/) ?? [];
+  const tags = {
+    type: "website",
+    site_name: productName,
+    title,
+    description,
+    url: SITE_URL + path,
+    image: `${SITE_URL}/share.png`,
+    "image:width": "1280",
+    "image:height": "640",
+    "image:alt": "Fill in and sign PDFs without uploading them. Free, in your browser. A school's permission form, filled in and signed.",
+  };
+  return [
+    ...Object.entries(tags).map(([name, content]) => `<meta property="og:${name}" content="${content}">`),
+    '<meta name="twitter:card" content="summary_large_image">',
+  ];
+}
+
+function head({ html, path, released, phone }: { html: string; path: string; released: boolean; phone: boolean }): string {
   const missing = path === "/404.html";
   return [
     phone || missing ? "" : `<link rel="canonical" href="${SITE_URL}${path}">`,
     !phone && (missing || !released) ? '<meta name="robots" content="noindex">' : "",
+    ...(phone || missing ? [] : shareTags({ html, path })),
     '<link rel="icon" href="/favicon.svg" type="image/svg+xml">',
     '<link rel="apple-touch-icon" href="/apple-touch-icon.png">',
     '<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">',
@@ -44,7 +66,7 @@ export function fillParts({ html, path, released = isReleased, phone = false }: 
   }
   const page = html.replace(/<!--(.*?)-->/gs, (_, marker: string) => {
     switch (marker) {
-      case "head": return head({ path, released, phone });
+      case "head": return head({ html, path, released, phone });
       case "header": return header;
       case "footer": return footer({ phone });
       case "more-from-hub-nexus": return moreFromHubNexus({ self: "pdf" });

@@ -2,6 +2,13 @@
 
 **Fill in and sign PDFs without uploading them. It's free, it runs in your browser, and your file stays on your device.**
 
+<a href="https://pdf.hubnx.com/">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/signed-dark.webp">
+    <img src="docs/pictures/signed-light.webp" alt="hubnx PDF with a school's permission form, filled in and signed. Beside it, the signature and the tools: text, date, check mark and more." width="760">
+  </picture>
+</a>
+
 Open [pdf.hubnx.com](https://pdf.hubnx.com/), choose the form someone sent you, fill it in, sign it and save it. There's nothing to install, no account and no watermark.
 
 [Open a PDF](https://pdf.hubnx.com/app/) · [Privacy](https://pdf.hubnx.com/privacy/) · [Licenses](https://pdf.hubnx.com/app/licenses/)
