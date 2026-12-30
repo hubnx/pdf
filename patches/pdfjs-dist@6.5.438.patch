@@ -1,5 +1,5 @@
 diff --git a/legacy/build/pdf.worker.mjs b/legacy/build/pdf.worker.mjs
-index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..d31f0b276f0013cc4f22ae7aa8313a89123f8800 100644
+index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..a2c71fa7363261bdee1cf0318002bcf58e99679c 100644
 --- a/legacy/build/pdf.worker.mjs
 +++ b/legacy/build/pdf.worker.mjs
 @@ -23,6 +23,7 @@
@@ -10,7 +10,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..d31f0b276f0013cc4f22ae7aa8313a89
  /******/ var __webpack_modules__ = ({
  
  /***/ 463
-@@ -44455,6 +44456,137 @@ function createDefaultAppearance({
+@@ -44455,6 +44456,142 @@ function createDefaultAppearance({
  }) {
    return `/${escapePDFName(fontName)} ${fontSize} Tf ${getPdfColor(fontColor, true)}`;
  }
@@ -42,6 +42,11 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..d31f0b276f0013cc4f22ae7aa8313a89
 +      warn(`DrawnWords: "${reason}".`);
 +      return null;
 +    }
++  }
++  // Whether a look in a PDF was drawn here. As pdf.js reads it, its words end after 128 letters, and Hebrew and Arabic ones are
++  // turned round, since it takes the text of a glyph for the order the eye meets the letters in.
++  static isIn(look) {
++    return !!look.dict.get("Resources")?.get?.("Font")?.get?.("Words")?.get?.("CharProcs")?.has?.("words");
 +  }
 +  // The width of a text in points when its letters are one point high.
 +  widthOf(text) {
@@ -148,7 +153,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..d31f0b276f0013cc4f22ae7aa8313a89
  class FakeUnicodeFont {
    static #fontNameId = 1;
    constructor(xref, fontFamily) {
-@@ -59342,7 +59474,9 @@ class AnnotationFactory {
+@@ -59342,7 +59479,9 @@ class AnnotationFactory {
            promises.push(FreeTextAnnotation.createNewAnnotation(xref, annotation, changes, {
              evaluator,
              task,
@@ -159,7 +164,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..d31f0b276f0013cc4f22ae7aa8313a89
            }));
            break;
          case AnnotationEditorType.HIGHLIGHT:
-@@ -60311,6 +60445,8 @@ class WidgetAnnotation extends Annotation {
+@@ -60311,6 +60450,8 @@ class WidgetAnnotation extends Annotation {
        getArray: true
      });
      data.fieldValue = this._decodeFormValue(fieldValue);
@@ -168,7 +173,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..d31f0b276f0013cc4f22ae7aa8313a89
      const defaultFieldValue = getInheritableProperty({
        dict,
        key: "DV",
-@@ -60363,6 +60499,19 @@ class WidgetAnnotation extends Annotation {
+@@ -60363,6 +60504,19 @@ class WidgetAnnotation extends Annotation {
      data.required = this.hasFieldFlag(AnnotationFieldFlag.REQUIRED);
      data.hidden = this._hasFlag(data.annotationFlags, AnnotationFlag.HIDDEN) || this._hasFlag(data.annotationFlags, AnnotationFlag.NOVIEW);
    }
@@ -188,7 +193,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..d31f0b276f0013cc4f22ae7aa8313a89
    _decodeFormValue(formValue) {
      if (Array.isArray(formValue)) {
        const arr = formValue.map(item => this._decodeFormValue(item)).filter(item => item !== null);
-@@ -60505,6 +60654,9 @@ class WidgetAnnotation extends Annotation {
+@@ -60505,6 +60659,9 @@ class WidgetAnnotation extends Annotation {
          data: newParentDict
        });
        return newParentDict;
@@ -198,7 +203,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..d31f0b276f0013cc4f22ae7aa8313a89
      }
      return null;
    }
-@@ -60513,33 +60665,38 @@ class WidgetAnnotation extends Annotation {
+@@ -60513,33 +60670,38 @@ class WidgetAnnotation extends Annotation {
      const flags = this._buildFlags(storageEntry?.noView, storageEntry?.noPrint);
      let value = storageEntry?.value,
        rotation = storageEntry?.rotation;
@@ -250,7 +255,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..d31f0b276f0013cc4f22ae7aa8313a89
      const originalDict = xref.fetchIfRef(this.ref);
      if (!(originalDict instanceof Dict)) {
        return;
-@@ -60576,7 +60733,7 @@ class WidgetAnnotation extends Annotation {
+@@ -60576,7 +60738,7 @@ class WidgetAnnotation extends Annotation {
        const AP = new Dict(xref);
        dict.set("AP", AP);
        AP.set("N", newRef);
@@ -259,7 +264,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..d31f0b276f0013cc4f22ae7aa8313a89
          appearanceDict = new Dict(xref);
        appearanceDict.setIfName("Subtype", "Form");
        appearanceDict.set("Resources", resources);
-@@ -60595,6 +60752,62 @@ class WidgetAnnotation extends Annotation {
+@@ -60595,6 +60757,63 @@ class WidgetAnnotation extends Annotation {
      }
      dict.set("M", `D:${getModificationDate()}`);
    }
@@ -295,7 +300,8 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..d31f0b276f0013cc4f22ae7aa8313a89
 +    } else if (comb) {
 +      rows = Array.from(lines[0]);
 +      if (bidi(lines[0]).dir === "rtl") {
-+        rows.reverse();
++        // Numbers and Latin words still run from left to right.
++        rows = lines[0].match(/[\d\p{Script=Latin}]+|./gsu).reverse().flatMap(run => Array.from(run));
 +      }
 +      firstCell = [0, Math.floor((maxLen - rows.length) / 2), maxLen - rows.length][textAlignment ?? 0];
 +    }
@@ -322,7 +328,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..d31f0b276f0013cc4f22ae7aa8313a89
    async _getAppearance(evaluator, task, intent, annotationStorage) {
      if (this.data.password) {
        return null;
-@@ -60670,7 +60883,13 @@ class WidgetAnnotation extends Annotation {
+@@ -60670,7 +60889,13 @@ class WidgetAnnotation extends Annotation {
      }
      if (encodingError && intent & RenderingIntentFlag.SAVE) {
        return {
@@ -337,7 +343,22 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..d31f0b276f0013cc4f22ae7aa8313a89
        };
      }
      if (encodingError && this._isOffscreenCanvasSupported) {
-@@ -61214,7 +61433,9 @@ class ButtonWidgetAnnotation extends WidgetAnnotation {
+@@ -61086,6 +61311,14 @@ class TextWidgetAnnotation extends WidgetAnnotation {
+       return;
+     }
+     const allText = text.join("\n");
++    // hubnx PDF: without a text of its look, a field on the page shows the answer itself. The look of a long word, such as a web
++    // address, that goes on in the next row reads like two words, and typing on would save it with a line break inside.
++    const withoutSpaces = words => words.replaceAll(/\s+/g, "");
++    const isSame = this.data.multiLine && withoutSpaces(allText) === withoutSpaces(this.data.fieldValue);
++    if (isSame || DrawnWords.isIn(this.appearance)) {
++      this.data.textContent = null;
++      return;
++    }
+     if (allText === this.data.fieldValue) {
+       return;
+     }
+@@ -61214,7 +61447,9 @@ class ButtonWidgetAnnotation extends WidgetAnnotation {
          return;
        }
        const defaultValue = this.data.fieldValue === this.data.exportValue;
@@ -348,22 +369,32 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..d31f0b276f0013cc4f22ae7aa8313a89
          return;
        }
      }
-@@ -61950,6 +62171,14 @@ class FreeTextAnnotation extends MarkupAnnotation {
+@@ -61950,6 +62185,13 @@ class FreeTextAnnotation extends MarkupAnnotation {
    get hasTextContent() {
      return this._hasAppearance;
    }
-+  // hubnx PDF: the words themselves are in the annotation. A look says them as the eye meets their letters, or so pdf.js reads it,
-+  // which turns Hebrew and Arabic words round when they were drawn as one glyph (DrawnWords).
++  // hubnx PDF: for a drawn look the words are read from the annotation itself.
 +  async extractTextContent(evaluator, task, viewBox) {
 +    await super.extractTextContent(evaluator, task, viewBox);
-+    if (this.data.textContent && this.appearance.dict.get("Resources")?.get("Font")?.has("Words")) {
++    if (this.data.textContent && this._contents.str && DrawnWords.isIn(this.appearance)) {
 +      this.data.textContent = this._contents.str.split(/\r\n?|\n/).map(line => line.trimEnd());
 +    }
 +  }
    static createNewDict(annotation, xref, {
      apRef,
      ap
-@@ -61998,6 +62227,7 @@ class FreeTextAnnotation extends MarkupAnnotation {
+@@ -61965,6 +62207,10 @@ class FreeTextAnnotation extends MarkupAnnotation {
+       value
+     } = annotation;
+     const freetext = oldAnnotation || new Dict(xref);
++    if (!apRef && !ap && value !== undefined && stringToPDFString(freetext.get("Contents") || "").replaceAll(/\r\n?/g, "\n") !== value) {
++      // hubnx PDF: the look still says the words from before. Without one the next program draws the new words, or shows none.
++      freetext.delete("AP");
++    }
+     freetext.setIfNotExists("Type", Name.get("Annot"));
+     freetext.setIfNotExists("Subtype", Name.get("FreeText"));
+     freetext.set(oldAnnotation ? "M" : "CreationDate", `D:${getModificationDate(date)}`);
+@@ -61998,6 +62244,7 @@ class FreeTextAnnotation extends MarkupAnnotation {
    static async createNewAppearanceStream(annotation, xref, params) {
      const {
        baseFontRef,
@@ -371,7 +402,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..d31f0b276f0013cc4f22ae7aa8313a89
        evaluator,
        task
      } = params;
-@@ -62038,10 +62268,17 @@ class FreeTextAnnotation extends MarkupAnnotation {
+@@ -62038,10 +62285,17 @@ class FreeTextAnnotation extends MarkupAnnotation {
      const scale = fontSize / 1000;
      let totalWidth = -Infinity;
      const encodedLines = [];
@@ -390,7 +421,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..d31f0b276f0013cc4f22ae7aa8313a89
        }
        line = encoded.join("");
        encodedLines.push(line);
-@@ -62085,21 +62322,44 @@ class FreeTextAnnotation extends MarkupAnnotation {
+@@ -62085,21 +62339,44 @@ class FreeTextAnnotation extends MarkupAnnotation {
          firstPoint = [-rect[3], rect[2] - lineAscent];
          break;
      }
@@ -443,7 +474,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..d31f0b276f0013cc4f22ae7aa8313a89
      appearanceStreamDict.set("Matrix", [1, 0, 0, 1, -rect[0], -rect[1]]);
      return new StringStream(appearance, appearanceStreamDict);
    }
-@@ -63224,6 +63484,34 @@ class DatasetReader {
+@@ -63224,6 +63501,34 @@ class DatasetReader {
      const first = node.firstChild;
      return first?.nodeName === "value" ? node.children.map(child => decodeString(child.textContent)) : decodeString(node.textContent);
    }
@@ -478,7 +509,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..d31f0b276f0013cc4f22ae7aa8313a89
  }
  
  ;// ./src/core/intersector.js
-@@ -66534,6 +66822,8 @@ class PDFDocument {
+@@ -66534,6 +66839,8 @@ class PDFDocument {
        IsLinearized: !!this.linearization,
        IsAcroFormPresent: formInfo.hasAcroForm,
        IsXFAPresent: formInfo.hasXfa,
@@ -487,7 +518,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..d31f0b276f0013cc4f22ae7aa8313a89
        IsCollectionPresent: !!catalog.collection,
        IsSignaturesPresent: formInfo.hasSignatures
      };
-@@ -66857,7 +67147,11 @@ class PDFDocument {
+@@ -66857,7 +67164,11 @@ class PDFDocument {
        if (!(field instanceof Dict)) {
          continue;
        }
@@ -500,7 +531,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..d31f0b276f0013cc4f22ae7aa8313a89
          const sigDict = await field.getAsync("V");
          if (sigDict instanceof Dict) {
            const parsed = await this.#parseSignatureDict(field, sigDict, fieldRef);
-@@ -71521,6 +71815,22 @@ class WorkerMessageHandler {
+@@ -71521,6 +71832,22 @@ class WorkerMessageHandler {
            })));
          }
        }
@@ -523,7 +554,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..d31f0b276f0013cc4f22ae7aa8313a89
        if (isPureXfa) {
          promises.push(pdfManager.ensureDoc("serializeXfaData", [annotationStorage]));
        } else {
-@@ -71541,11 +71851,33 @@ class WorkerMessageHandler {
+@@ -71541,11 +71868,33 @@ class WorkerMessageHandler {
          if (!xfaData) {
            return stream.bytes;
          }
@@ -559,7 +590,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..d31f0b276f0013cc4f22ae7aa8313a89
        let xfaDatasetsRef = null;
        let hasXfaDatasetsEntry = false;
        if (Array.isArray(xfa)) {
-@@ -71588,12 +71920,13 @@ class WorkerMessageHandler {
+@@ -71588,12 +71937,13 @@ class WorkerMessageHandler {
          xrefInfo: newXrefInfo,
          changes,
          xref,

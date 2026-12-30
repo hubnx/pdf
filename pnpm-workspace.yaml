@@ -2,7 +2,7 @@
 # that can't wait goes in minimumReleaseAgeExclude, with its reason.
 minimumReleaseAge: 10080
 patchedDependencies:
-  pdfjs-dist@6.5.438: patches/pdfjs-dist@6.5.438.patch # Reapply to the legacy worker on upgrade. See saved-forms.test.ts and drawn-words.test.ts.
+  pdfjs-dist@6.5.438: patches/pdfjs-dist@6.5.438.patch # Reapply to the legacy worker on upgrade. See saved-forms.test.ts, drawn-words.test.ts and fields.test.ts.
 
 packages:
   - app

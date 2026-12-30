@@ -125,6 +125,16 @@ const twoPages = "<< /Type /Pages /Kids [3 0 R 15 0 R] /Count 2 >>";
 const resetButton = "<< /Type /Annot /Subtype /Link /Rect [10 40 190 60] /A << /S /ResetForm >> >>";
 const pageOf = (...fields: number[]) => `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << >> /Annots [${references(fields)}] >>`;
 
+test("Rule: a long word that went on in the next row is still one word when the copy is opened again and typing goes on", async () => {
+  const pdf = await open(form({ 5: widget("/FT /Tx /T (rows) /Ff 4096 /Rect [10 10 190 60]") }));
+  pdf.annotationStorage.setValue("5R", { value: "See https://example.com/a-long-name-of-a-file.pdf" });
+  const copy = await open(await pdf.saveDocument());
+  const { named, draw } = await show(copy);
+  await draw();
+  type(named("rows")[0]!, ", page 2");
+  expect(await answersIn(await open(await copy.saveDocument()), "rows")).toEqual(["See https://example.com/a-long-name-of-a-file.pdf, page 2"]);
+});
+
 test("Rule: an answer typed over a PDF's own words is still there when its page comes back, and typing goes on from it", async () => {
   const pdf = await open(formPdf());
   const { named, draw } = await show(pdf);

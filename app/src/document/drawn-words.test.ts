@@ -45,6 +45,9 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); });
 
 const asText = (bytes: Uint8Array) => new TextDecoder("latin1").decode(bytes);
+const marksIn = async (bytes: Uint8Array) => (await (await open(bytes)).pdf.getPage(1)).getAnnotations();
+/** An object as a copy has it last. */
+const lastIn = (bytes: Uint8Array, number: string) => asText(bytes).split(`\n${number} 0 obj`).at(-1)!.split("endobj")[0]!;
 
 /** Saves the form with an answer in its first field, and gives the copy with the look the answer has in it. */
 async function saveAnswer(value: string, more = "", ofForm = "") {
@@ -56,7 +59,9 @@ async function saveAnswer(value: string, more = "", ofForm = "") {
   give("5R", value);
   const { bytes, missing } = await document.saveCopy();
   expect(missing).toEqual([]);
-  expect([(await (await open(bytes)).read()).get("5R")].flat()).toEqual([value]);
+  const { fieldValue, textContent } = (await marksIn(bytes)).find(({ id }) => id === "5R")!;
+  // pdf.js puts the text of the look into the field on the page, and the answer itself where there is none.
+  expect([fieldValue, textContent?.join("\n") ?? fieldValue].flat()).toEqual([value, value]);
   const copy = asText(bytes);
   return { look: /\/Tx BMC q\s(.*?)\sQ EMC/s.exec(copy)?.[1], asksToDraw: copy.includes("/NeedAppearances true") };
 }
@@ -67,8 +72,7 @@ async function saveWords({ value = "李小龍", ...more }: { value?: string; rot
   pdf.annotationStorage.setValue("pdfjs_internal_editor_0", { ...typedText(value), ...more });
   const { bytes } = await document.saveCopy();
   LetterCanvas.canMeasure = true;
-  const marks = await (await (await open(bytes)).pdf.getPage(1)).getAnnotations();
-  const { contentsObj, textContent } = marks.find(({ subtype }) => subtype === "FreeText")!;
+  const { contentsObj, textContent } = (await marksIn(bytes)).find(({ subtype }) => subtype === "FreeText")!;
   return { says: contentsObj.str, shows: textContent, look: /stream\n(q\n.*)\nQ\s*endstream/s.exec(asText(bytes))?.[1]?.split("\n") };
 }
 
@@ -83,7 +87,7 @@ test.each<[string, string, string, string[], string]>([
   ["at the right", "/Q 2", "Ayşe", ["Ayşe"], "0 g /Words 12 Tf 1 0 0 1 154 6.93 Tm"],
   ["with a cell for every letter", "/Ff 16777216 /MaxLen 10", "Ayşe", ["A", "y", "ş", "e"], "0 g /Words 12 Tf 1 0 0 1 6 6.93 Tm"],
   ["in the cells at the right", "/Ff 16777216 /MaxLen 10 /Q 2", "Ayşe", ["A", "y", "ş", "e"], "0 g /Words 12 Tf 1 0 0 1 114 6.93 Tm"],
-  ["in cells from right to left", "/Ff 16777216 /MaxLen 10 /Q 2", "אבי", ["י", "ב", "א"], "0 g /Words 12 Tf 1 0 0 1 132 6.93 Tm"],
+  ["in cells from right to left, but its numbers from left to right", "/Ff 16777216 /MaxLen 10 /Q 2", "אבי12", ["1", "2", "י", "ב", "א"], "0 g /Words 12 Tf 1 0 0 1 96 6.93 Tm"],
   ["with a cell for every letter, and none wider than its cell", "/Ff 16777216 /MaxLen 30 /DA (/Helv 0 Tf 0 g)", "李小龍", ["李", "小", "龍"], "0 g /Words 6 Tf 1 0 0 1 0 8.47 Tm"],
   ["in rows", "/Ff 4096 /Rect [10 10 190 60]", "Ayşe Doğan ".repeat(5), ["Ayşe Doğan Ayşe Doğan Ayşe", "Doğan Ayşe Doğan Ayşe Doğan"], "0 g /Words 12 Tf 1 0 0 1 2 37.15 Tm"],
   ["in rows without spaces", "/Ff 4096 /Rect [10 10 190 60]", "李".repeat(20), ["李".repeat(14), "李".repeat(6)], "0 g /Words 12 Tf 1 0 0 1 2 37.15 Tm"],
@@ -104,8 +108,27 @@ test.each([
   expect(look).toEqual(["q", turn, `${corner} 80 20 re W n`, `1 0 0 1 ${corner} cm`, "BT 0 g /Words 12 Tf 1 0 0 1 0 8 Tm (A) Tj ET"]);
 });
 
-test("Rule: drawn words are read back from the copy as they were typed, in every direction and row", async () => {
-  for (const value of ["مرحبا", "Nadav נדב 12", "李小龍\nAyşe"]) expect((await saveWords({ value })).shows).toEqual(value.split("\n"));
+test("Rule: drawn words are read back from the copy as they were typed, in every direction and row, and to their end", async () => {
+  for (const value of ["مرحبا", "Nadav נדב 12", "李小龍\nAyşe", "Ayşe Doğan\n".repeat(20).trim()]) {
+    expect((await saveWords({ value })).shows).toEqual(value.split("\n"));
+    await saveAnswer(value, "/Ff 4096 /Rect [10 10 190 190]");
+  }
+});
+
+test.each<[string, { value?: string; rect?: readonly number[] }, boolean]>([
+  ["given other words loses the look of the old ones", { value: "Aş\n3" }, false],
+  ["moved keeps its look", { rect: [10, 140, 90, 160] }, true],
+])("Rule: where nothing can be drawn, a text box that is %s", async (_, change, keepsLook) => {
+  LetterCanvas.noise = 1;
+  const { document, pdf } = await open(form({
+    3: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << >> /Annots [15 0 R] >>",
+    // Another program's: "Aş", a line break of its own kind, "2".
+    15: "<< /Type /Annot /Subtype /FreeText /Rect [10 100 90 120] /DA (/Helv 12 Tf 0 g) /Contents <FEFF0041015F000D0032> /AP << /N 4 0 R >> >>",
+  }));
+  pdf.annotationStorage.setValue("pdfjs_internal_editor_0", { ...typedText("Aş\n2"), ...change, id: "15R" });
+  const { bytes } = await document.saveCopy();
+  expect(await marksIn(bytes)).toMatchObject([{ contentsObj: { str: change.value ?? "Aş\n2" } }]);
+  expect(lastIn(bytes, "15").includes("/AP")).toBe(keepsLook);
 });
 
 test("Rule: every answer and text box has its own picture, and keeps it when the copy is changed and saved again", async () => {
@@ -118,11 +141,10 @@ test("Rule: every answer and text box has its own picture, and keeps it when the
   const { bytes } = await first.document.saveCopy();
   expect(new Set(LetterCanvas.drawn)).toEqual(new Set(["Ayşe", "Łódź", "李小龍", "Żaneta"]));
   // The look that each field and text box has last names the font that holds its picture.
-  const [text, look] = [asText(bytes), (number: string) => asText(bytes).split(`\n${number} 0 obj`).at(-1)!.split("endobj")[0]!];
-  const looks = ["5", "12", /(\d+) 0 obj\s*<<[^>]*\/FreeText/.exec(text)![1]!].map((number) => /\/N (\d+) 0 R/.exec(look(number))![1]!);
-  const fonts = looks.map((number) => /\/Words (\d+) 0 R/.exec(look(number))![1]);
+  const looks = ["5", "12", /(\d+) 0 obj\s*<<[^>]*\/FreeText/.exec(asText(bytes))![1]!].map((number) => /\/N (\d+) 0 R/.exec(lastIn(bytes, number))![1]!);
+  const fonts = looks.map((number) => /\/Words (\d+) 0 R/.exec(lastIn(bytes, number))![1]!);
   expect(new Set(fonts).size).toBe(3);
-  expect(fonts.map((number) => /\/Type3/.test(look(number!)))).toEqual([true, true, true]);
+  expect(fonts.map((number) => /\/Type3/.test(lastIn(bytes, number)))).toEqual([true, true, true]);
 });
 
 test("Rule: a form that asks the next program to draw its answers gets them drawn too, except a list with other letters", async () => {
