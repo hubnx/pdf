@@ -1,7 +1,7 @@
 import { makeFile } from "./download.ts";
 
 /** What became of a file handed to the device's share sheet. A browser shares only just after a press. */
-export type ShareResult = "shared" | "dismissed" | "needs-press";
+export type ShareResult = "shared" | "dismissed" | "needs-press" | "unknown";
 export type ShareFile = (file: File) => Promise<ShareResult>;
 /** Keeps a file for the person. "in-downloads": it's there, and the phone shows nothing of it. */
 export type SaveFile = (file: File) => Promise<"saved" | "in-downloads" | "dismissed">;

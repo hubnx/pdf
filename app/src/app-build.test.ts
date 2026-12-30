@@ -39,6 +39,7 @@ test("both pages load relative assets under /app/ or at the root, without inline
     expect(document.querySelector('link[rel="icon"]')?.getAttribute("href")).toBe(prefix + "favicon.svg");
     expect(document.head.querySelector('link[rel="apple-touch-icon"]')?.getAttribute("href")).toBe(prefix + "apple-touch-icon.png");
     expect(document.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe("noindex");
+    expect(document.querySelector('meta[http-equiv="Content-Security-Policy"]')).toBeNull();
     for (const [scheme, color] of [["light", "#ffffff"], ["dark", "#0a0a0a"]]) {
       const theme = document.querySelector(`meta[name="theme-color"][media="(prefers-color-scheme: ${scheme})"]`);
       expect(theme?.getAttribute("content")).toBe(color);

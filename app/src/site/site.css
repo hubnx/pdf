@@ -1,4 +1,5 @@
 @import "@hubnx/web-parts/web-parts.css";
+@import "../theme/tokens.css";
 
 :root {
   color-scheme: light dark;
@@ -36,7 +37,10 @@
 body {
   margin: auto;
   max-width: 44rem;
-  padding: 0 clamp(1rem, 4vw, 2rem);
+  --gutter: clamp(1rem, 4vw, 2rem);
+  padding-block: var(--hubnx-inset-top) var(--hubnx-inset-bottom);
+  padding-left: calc(var(--gutter) + var(--hubnx-inset-left));
+  padding-right: calc(var(--gutter) + var(--hubnx-inset-right));
   background: var(--page);
   color: var(--ink);
   font: 16px/1.65 system-ui, sans-serif;
@@ -71,7 +75,7 @@ a:hover { text-decoration-thickness: 2px; }
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.skip { position: absolute; top: 1rem; z-index: 1; }
+.skip { position: absolute; top: calc(1rem + var(--hubnx-inset-top)); z-index: 1; }
 button { font: inherit; cursor: pointer; }
 .popup-close { width: 44px; height: 44px; }
 .button, .segmented button {

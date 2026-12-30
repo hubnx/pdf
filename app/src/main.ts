@@ -5,7 +5,7 @@ import { createThemeController } from "./theme/theme-controller.ts";
 import { startDownload } from "./local-download/download.ts";
 import { browserShare, type SaveFile, type ShareFile } from "./local-download/hand-over.ts";
 import { createReader } from "./reader/reader.ts";
-import type { PhoneShell } from "./phone.ts";
+import { phoneOf, type PhoneShell } from "./phone.ts";
 import { mountAppShell, type AppShell } from "./shell/app-shell.ts";
 import { createRecentFilesStore, type RecentFilesLock, type RecentFilesStorage } from "./shell/recent-files.ts";
 import { createSignatures } from "./signature/saved.ts";
@@ -130,4 +130,8 @@ export function bootApp(options?: {
   } };
 }
 
-if (!import.meta.env?.VITEST) bootApp();
+if (!import.meta.env?.VITEST) {
+  if (import.meta.env.MODE === "phone" && phoneOf(document)) {
+    void import("./phone-shell.ts").then(({ phoneOptions }) => bootApp(phoneOptions));
+  } else bootApp();
+}

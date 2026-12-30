@@ -11,19 +11,19 @@ const header = `<a class="skip button button-primary" href="#main-content">Skip 
     <a href="/app/">Open a PDF</a>
   </header>`;
 
-const footer = `<footer>
+const footer = ({ phone }: { phone: boolean }) => `<footer>
     <a href="/about/">About</a>
-    <a href="/feedback/">Feedback</a>
+    ${phone ? "" : '<a href="/feedback/">Feedback</a>'}
     <a href="/privacy/">Privacy</a>
     <a href="/terms/">Terms</a>
     <a href="/app/licenses/">Open-source licenses</a>
   </footer>`;
 
-function head({ path, released }: { path: string; released: boolean }): string {
+function head({ path, released, phone }: { path: string; released: boolean; phone: boolean }): string {
   const missing = path === "/404.html";
   return [
-    missing ? "" : `<link rel="canonical" href="${SITE_URL}${path}">`,
-    missing || !released ? '<meta name="robots" content="noindex">' : "",
+    phone || missing ? "" : `<link rel="canonical" href="${SITE_URL}${path}">`,
+    !phone && (missing || !released) ? '<meta name="robots" content="noindex">' : "",
     '<link rel="icon" href="/favicon.svg" type="image/svg+xml">',
     '<link rel="apple-touch-icon" href="/apple-touch-icon.png">',
     '<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">',
@@ -33,17 +33,24 @@ function head({ path, released }: { path: string; released: boolean }): string {
   ].filter(Boolean).join("\n  ");
 }
 
-export function fillParts({ html, path, released = isReleased }: { html: string; path: string; released?: boolean }): string {
+export function fillParts({ html, path, released = isReleased, phone = false }: {
+  html: string; path: string; released?: boolean; phone?: boolean;
+}): string {
+  if (phone) {
+    html = path === "/privacy/"
+      ? html.replace('<a href="/feedback/">feedback page</a>', "feedback page")
+      : html.replace('href="/feedback/"', 'href="mailto:pdf@hubnx.com"');
+  }
   const page = html.replace(/<!--(.*?)-->/gs, (_, marker: string) => {
     switch (marker) {
-      case "head": return head({ path, released });
+      case "head": return head({ path, released, phone });
       case "header": return header;
-      case "footer": return footer;
+      case "footer": return footer({ phone });
       case "more-from-hub-nexus": return moreFromHubNexus({ self: "pdf" });
       default: throw new Error(`Unknown site marker "${marker}" in ${path}`);
     }
   });
-  return openOutboundLinksInNewTab(page, SITE_URL);
+  return openOutboundLinksInNewTab(phone ? page.replaceAll('href="/app/', 'href="/') : page, SITE_URL);
 }
 
 export function robotsTxt(): string {

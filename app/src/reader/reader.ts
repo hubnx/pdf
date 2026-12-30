@@ -210,8 +210,8 @@ export function createReader({ container, fillAndSign, signatures, now, save, sh
         if (result === "in-downloads") {
           notice.replaceChildren(element("p", { class: "reader-status" }, words.reader.inDownloads));
         }
-        // What a copy misses, another would miss too: the person is told, and not asked to save it again.
-        savedEdits = saving;
+        // Closing the phone's share sheet says nothing about whether the copy went anywhere.
+        if (result !== "unknown") savedEdits = saving;
         if (missing.length > 0) showCopyProblem("missing", words.reader.missingFromCopy(missing));
         if (hasOldAnswers) showCopyProblem("old-answers", words.reader.oldAnswersInCopy);
         if (leavesOutAnswers) {

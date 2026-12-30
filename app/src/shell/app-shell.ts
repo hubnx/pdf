@@ -57,17 +57,20 @@ export function mountAppShell(options: AppShellOptions): AppShell {
 
   const backButton = button("button-secondary", words.document.backToStart);
   backButton.prepend(makeIcon({ ownerDocument, name: "back" }));
-  const homeLink = element("a", { class: "product-link", href: productSite, rel: "noopener noreferrer" },
-    element("img", { src: `${import.meta.env.BASE_URL}favicon.svg`, alt: "", width: "28", height: "28" }), words.appTitle);
+  const homeLink = kind ? element("span") : element("a", { href: productSite, rel: "noopener noreferrer" });
+  homeLink.className = "product-link";
+  homeLink.append(element("img", { src: `${import.meta.env.BASE_URL}favicon.svg`, alt: "", width: "28", height: "28" }), words.appTitle);
   const fileNameHeading = element("h1", { class: "document-filename" });
   const themeSelect = element("select", { class: "theme-select" }, ...themeOptions.map(([value, label]) => element("option", { value }, label)));
   themeSelect.value = options.initialThemePreference ?? "system";
 
+  const site = kind ? "/" : productSite;
   const footer = element("footer", { class: "shell-footer" },
-    element("a", { href: `${productSite}about/` }, words.footer.about),
-    element("a", { href: `${productSite}feedback/` }, words.footer.feedback),
-    element("a", { href: `${productSite}privacy/` }, words.footer.privacy),
-    element("a", { href: `${productSite}terms/` }, words.footer.terms),
+    element("a", { href: `${site}about/` }, words.footer.about),
+    kind ? element("a", { href: "mailto:pdf@hubnx.com" }, "pdf@hubnx.com")
+      : element("a", { href: `${site}feedback/` }, words.footer.feedback),
+    element("a", { href: `${site}privacy/` }, words.footer.privacy),
+    element("a", { href: `${site}terms/` }, words.footer.terms),
     element("a", { href: "licenses/" }, words.footer.licenses),
     element("label", { class: "theme-control" }, words.theme.label, themeSelect),
   );
@@ -162,7 +165,7 @@ export function mountAppShell(options: AppShellOptions): AppShell {
   function setScreen(screen: ShellScreen, fileName?: string): void {
     const onStart = screen === "start";
     // A filled PDF lives in this tab until the person downloads a copy.
-    homeLink.target = onStart ? "" : "_blank";
+    if ("target" in homeLink) homeLink.target = onStart ? "" : "_blank";
     startMain.hidden = footer.hidden = !onStart;
     documentScreen.hidden = backButton.hidden = fileNameHeading.hidden = onStart;
     if (fileName !== undefined) fileNameHeading.textContent = fileName;

@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { defineConfig, runnerImport } from "vite";
 import { pdfjsFiles, pdfjsNotices } from "./src/document/pdfjs-files.ts";
 import { handwritingFonts } from "./src/signature/type.ts";
+import { phonePolicy } from "./vite.site.config.ts";
 
 // Node won't strip types from TypeScript installed under node_modules.
 const { resolve } = createRequire(import.meta.url);
@@ -33,7 +34,23 @@ export default defineConfig({
     emptyOutDir: true,
     rolldownOptions: { input: ["index.html", "licenses/index.html"] },
   },
-  plugins: [pdfjsFiles(), licenses],
+  plugins: [pdfjsFiles(), licenses, phonePolicy, {
+    name: "phone-credits",
+    apply: (_, { mode }) => mode === "phone",
+    transformIndexHtml: {
+      order: "post",
+      // Name the native parts by language so both stores get the same credits.
+      handler: html => html.replace("@capacitor/android", "Capacitor (Java)")
+        .replace("@capacitor/ios", "Capacitor (Swift)")
+        .replace("| AndroidX | The Android Open Source Project |", "| Jetpack libraries | AOSP |")
+        .replaceAll("| Android apps |", "| Java builds |"),
+    },
+    // Keep the original table of native credits alongside the page with the common labels.
+    generateBundle() {
+      const notices = new URL("./NOTICES.md", import.meta.resolve("@hubnx/phone"));
+      this.emitFile({ type: "asset", fileName: "assets/native-notices.txt", source: readFileSync(notices) });
+    },
+  }],
   worker: { plugins: () => [licenses] },
   // Plan ports 4190-4199 are reserved for hubnx PDF.
   server: { port: 4190, strictPort: true },

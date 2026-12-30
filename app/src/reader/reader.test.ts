@@ -1078,6 +1078,15 @@ test("Rule: a late request for another press never opens a dialog for a closed P
   expect(document.querySelector("dialog")).toBeNull();
 });
 
+test("an unknown share reports missing answers and still asks before losing the changes", async () => {
+  const { reader, pdf } = await editedPdf(async () => "unknown");
+  pdf.saveCopy.mockResolvedValue(partial);
+  shareButton().click();
+  expect(await reader.mayClose()).toBe(false);
+  expect(container.querySelector("[role=alert]")!.textContent).toContain(words.reader.missingFromCopy(partial.missing));
+  await expectCloseQuestion(reader);
+});
+
 test("Rule: Share tells what the copy misses and doesn't ask for the same changes again", async () => {
   const { reader, pdf } = await editedPdf(async () => "shared");
   pdf.saveCopy.mockResolvedValue(partial);
