@@ -1,10 +1,13 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { setImmediate } from "node:timers/promises";
 import { Window } from "happy-dom";
 import { build, runnerImport } from "vite";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import app from "../phone.config.ts";
+import { mountAppShell } from "./shell/app-shell.ts";
+import { createRecentFilesStore } from "./shell/recent-files.ts";
 
 const outDir = mkdtempSync(join(tmpdir(), "pdf-phone-"));
 const window = new Window();
@@ -135,10 +138,22 @@ test.each(paths.slice(1))("%s returns to the reader on Back and when visible, ne
   replace.mockClear();
   const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden" as typeof document.visibilityState);
   document.dispatchEvent(new phone.Event("visibilitychange"));
+  document.dispatchEvent(new phone.Event("resume"));
   expect(replace).not.toHaveBeenCalled();
   visibility.mockRestore();
   document.dispatchEvent(new phone.Event("visibilitychange"));
+  document.dispatchEvent(new phone.Event("resume"));
   expect(replace).toHaveBeenCalledExactlyOnceWith("/");
+  phone.close();
+});
+
+test.each(paths.slice(1))("%s returns to the reader on Android resume even if split screen kept it visible", path => {
+  const { phone, document, replace } = openPage(path);
+  expect(document.visibilityState).toBe("visible");
+  document.dispatchEvent(new phone.Event("resume"));
+  expect(replace).toHaveBeenCalledExactlyOnceWith("/");
+  document.dispatchEvent(new phone.Event("visibilitychange"));
+  expect(replace).toHaveBeenCalledOnce();
   phone.close();
 });
 
@@ -153,8 +168,52 @@ test("the reader at /app/ replaces links but keeps its own Back and foreground h
   link.click();
   expect(document.dispatchEvent(new phone.Event("phone-back", { cancelable: true }))).toBe(true);
   document.dispatchEvent(new phone.Event("visibilitychange"));
+  document.dispatchEvent(new phone.Event("resume"));
   expect(replace).toHaveBeenCalledOnce();
   phone.close();
+});
+
+test("the reader keeps a delivered PDF through footer presses until it opens or fails", async ({ onTestFinished }) => {
+  const { phone, document, replace } = openPage("/app/");
+  vi.stubEnv("MODE", "phone");
+  onTestFinished(() => { vi.unstubAllEnvs(); phone.close(); });
+  let send!: (file: Promise<File>) => void;
+  const opened = vi.fn();
+  const shell = mountAppShell({
+    container: document.getElementById("app") as unknown as HTMLElement,
+    phone: { async onOpened(heard) { send = heard; } },
+    recentFiles: createRecentFilesStore({ storage: phone.localStorage, locks: undefined }),
+    mayClose: async () => true, onOpenFile: opened, onBackToStart: vi.fn(), onDocumentProblem: vi.fn(),
+  });
+  const privacy = Array.from(document.links).find(link => link.pathname === "/privacy/")!;
+  privacy.click();
+  expect(replace).toHaveBeenCalledExactlyOnceWith(privacy.href);
+  replace.mockClear();
+
+  let finish!: (file: File) => void;
+  send(Promise.reject(new Error("superseded")));
+  send(new Promise(resolve => { finish = resolve; }));
+  await setImmediate();
+  const links = document.querySelectorAll('footer a[href^="/"]');
+  expect(links).toHaveLength(4);
+  for (const link of links) {
+    expect(link.dispatchEvent(new phone.Event("click", { bubbles: true, cancelable: true }))).toBe(false);
+  }
+  expect(replace).not.toHaveBeenCalled();
+  const pdf = new File(["%PDF-1.7"], "Invitation.pdf");
+  finish(pdf);
+  await vi.waitFor(() => expect(opened).toHaveBeenCalledWith(pdf, undefined), { timeout: 10_000 });
+  privacy.click();
+  expect(replace).toHaveBeenCalledExactlyOnceWith(privacy.href);
+  replace.mockClear();
+
+  send(Promise.reject(new Error("unreadable")));
+  privacy.click();
+  expect(replace).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(document.querySelector(".drop-error")?.textContent).toBeTruthy(), { timeout: 10_000 });
+  privacy.click();
+  expect(replace).toHaveBeenCalledExactlyOnceWith(privacy.href);
+  shell.destroy();
 });
 
 test("information pages return to the app, link to its licenses and offer mail on About", () => {

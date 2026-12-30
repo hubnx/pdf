@@ -193,9 +193,26 @@ export function mountAppShell(options: AppShellOptions): AppShell {
 
   let waiting: (() => void) | undefined;
   let replacing: Promise<boolean> | undefined;
+
+  // The phone hands over a file only once. Leaving before delivery would discard it.
+  const pageLinks = import.meta.env.MODE === "phone" && phone ? footer.querySelectorAll('a[href^="/"]') : null;
+  function setPageLinks(state: "enabled" | "disabled"): void {
+    if (!pageLinks) return;
+    for (const link of pageLinks) {
+      if (state === "disabled") link.setAttribute("aria-disabled", "true");
+      else link.removeAttribute("aria-disabled");
+    }
+  }
+
+  function cancelFileCheck(): void {
+    fileCheckSequence++;
+    setPageLinks("enabled");
+  }
+
   async function handleFile(source: File | Promise<File> | undefined): Promise<void> {
     if (!source) return;
     waiting = undefined;
+    setPageLinks("disabled");
     const sequence = ++fileCheckSequence;
     const current = () => !signal.aborted && sequence === fileCheckSequence;
     const file = await Promise.resolve(source).catch(() => null);
@@ -212,24 +229,28 @@ export function mountAppShell(options: AppShellOptions): AppShell {
       return true;
     }
     async function deliver(): Promise<void> {
-      if (!file || !valid || contents === null) {
-        if (ready()) showFileProblem(valid === false ? words.start.notPdfError : words.reader.openFailed);
-        return;
+      try {
+        if (!file || !valid || contents === null) {
+          if (ready()) showFileProblem(valid === false ? words.start.notPdfError : words.reader.openFailed);
+          return;
+        }
+        // The question is about losing the current PDF, whichever file replaces it.
+        if (!replacing) {
+          if (!ready()) return;
+          replacing = options.mayClose().finally(() => { replacing = undefined; });
+        }
+        if (!await replacing || !ready()) return;
+        dropError.hidden = true;
+        onOpenFile(file, contents);
+      } finally {
+        if (pageLinks && current() && !waiting) setPageLinks("enabled");
       }
-      // The question is about losing the current PDF, whichever file replaces it.
-      if (!replacing) {
-        if (!ready()) return;
-        replacing = options.mayClose().finally(() => { replacing = undefined; });
-      }
-      if (!await replacing || !ready()) return;
-      dropError.hidden = true;
-      onOpenFile(file, contents);
     }
     await deliver();
   }
 
   backButton.addEventListener("click", async () => {
-    fileCheckSequence++;
+    cancelFileCheck();
     if (await options.mayClose() && !signal.aborted && !dialogOpen()) onBackToStart();
   }, { signal });
   themeSelect.addEventListener("change", () => onThemeChange?.(themeSelect.value as ThemePreference), { signal });
@@ -244,7 +265,7 @@ export function mountAppShell(options: AppShellOptions): AppShell {
       void recentFiles.remove(target.dataset.removeRecentId).then(renderRecentFiles);
     } else if (target.dataset.openRecentId) {
       const entry = recentFiles.list().find((item) => item.id === target.dataset.openRecentId);
-      if (entry) { fileCheckSequence++; onOpenRecent?.(entry); }
+      if (entry) { cancelFileCheck(); onOpenRecent?.(entry); }
     }
   }, { signal });
 

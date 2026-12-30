@@ -6,6 +6,7 @@ if (document.documentElement.hasAttribute("data-phone")) {
     // The phone's custom scheme and mail links can both have a null origin.
     if (!link || link.protocol !== location.protocol || link.host !== location.host) return;
     event.preventDefault();
+    if (link.getAttribute("aria-disabled") === "true") return;
     location.replace(link.href);
   });
 
@@ -15,8 +16,14 @@ if (document.documentElement.hasAttribute("data-phone")) {
       event.preventDefault();
       location.replace("/");
     });
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") location.replace("/");
-    });
+    // Android resumes after a new intent even when split screen kept the page visible.
+    function returnWhenVisible() {
+      if (document.visibilityState !== "visible") return;
+      document.removeEventListener("resume", returnWhenVisible);
+      document.removeEventListener("visibilitychange", returnWhenVisible);
+      location.replace("/");
+    }
+    document.addEventListener("resume", returnWhenVisible);
+    document.addEventListener("visibilitychange", returnWhenVisible);
   }
 }
