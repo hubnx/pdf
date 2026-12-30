@@ -56,8 +56,10 @@ test("Rule: a build ships the files pdf.js needs where the app tells pdf.js to l
 
 test("Rule: the first PDF opens without a connection once the app is open", async () => {
   const told = await toldPdfjs();
-  expect(await fetchedAhead(["handwriting.woff2"])).toEqual(expect.arrayContaining([
-    GlobalWorkerOptions.workerSrc, `${told.wasmUrl}openjpeg.wasm`, `${told.wasmUrl}jbig2.wasm`, `${told.wasmUrl}qcms_bg.wasm`,
+  const [worker, ...rest] = await fetchedAhead(["handwriting.woff2"]);
+  expect(worker).toBe(GlobalWorkerOptions.workerSrc);
+  expect(rest).toEqual(expect.arrayContaining([
+    `${told.wasmUrl}openjpeg.wasm`, `${told.wasmUrl}jbig2.wasm`, `${told.wasmUrl}qcms_bg.wasm`, `${told.iccUrl}CGATS001Compat-v2-micro.icc`,
     `${told.standardFontDataUrl}FoxitDingbats.pfb`, `${told.standardFontDataUrl}FoxitSymbol.pfb`, "handwriting.woff2",
   ]));
 });

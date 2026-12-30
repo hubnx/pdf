@@ -98,13 +98,16 @@ const workerAddress = () => new URL("pdfjs-dist/legacy/build/pdf.worker.mjs", im
  * uploaded, people turn their connection off before they open their first PDF.
  */
 export async function fetchAhead(files: readonly string[]): Promise<void> {
-  const { standardFontDataUrl, wasmUrl } = pdfjsFileAddresses();
+  const { standardFontDataUrl, wasmUrl, iccUrl } = pdfjsFileAddresses();
+  const get = async (address: string) => { await (await fetch(address, { priority: "low" })).arrayBuffer(); };
+  // Every PDF needs the worker, so the rest doesn't take a slow connection from it.
+  await get(workerAddress()).catch(() => {});
   await Promise.allSettled([
-    workerAddress(),
     ...["openjpeg.wasm", "jbig2.wasm", "qcms_bg.wasm"].map((name) => wasmUrl + name),
     ...["FoxitDingbats.pfb", "FoxitSymbol.pfb"].map((name) => standardFontDataUrl + name),
+    `${iccUrl}CGATS001Compat-v2-micro.icc`,
     ...files,
-  ].map(async (address) => (await fetch(address, { priority: "low" })).arrayBuffer()));
+  ].map(get));
 }
 
 export async function openPdfDocument({
