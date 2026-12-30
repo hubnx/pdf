@@ -1,5 +1,5 @@
 diff --git a/legacy/build/pdf.worker.mjs b/legacy/build/pdf.worker.mjs
-index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..1c974e7c7dbdb0b0e97b5b5b803d890b22d47847 100644
+index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..d31f0b276f0013cc4f22ae7aa8313a89123f8800 100644
 --- a/legacy/build/pdf.worker.mjs
 +++ b/legacy/build/pdf.worker.mjs
 @@ -23,6 +23,7 @@
@@ -10,7 +10,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..1c974e7c7dbdb0b0e97b5b5b803d890b
  /******/ var __webpack_modules__ = ({
  
  /***/ 463
-@@ -44455,6 +44456,136 @@ function createDefaultAppearance({
+@@ -44455,6 +44456,137 @@ function createDefaultAppearance({
  }) {
    return `/${escapePDFName(fontName)} ${fontSize} Tf ${getPdfColor(fontColor, true)}`;
  }
@@ -18,18 +18,28 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..1c974e7c7dbdb0b0e97b5b5b803d890b
 +// into the copy as a picture, since many programs show nothing for words that nobody has drawn, or leave those letters out.
 +// The picture is the one glyph of a font: Apple's programs draw a form's answers themselves, and then leave out only text.
 +class DrawnWords {
-+  constructor() {
++  constructor(lines) {
 +    this.ctx = new OffscreenCanvas(8, 8).getContext("2d", {
 +      willReadFrequently: true
 +    });
 +    this.ctx.font = "1000px sans-serif";
++    this.width = Math.max(...lines.map(line => this.widthOf(line)));
 +  }
 +  // Null where a browser can't draw here, or gives noise for what a canvas holds, so that sites can't recognize a person by it.
-+  static create() {
++  static create(lines) {
 +    try {
-+      const words = new DrawnWords();
++      const words = new DrawnWords(lines);
 +      return words.ctx.getImageData(0, 0, 8, 8).data.some(Boolean) ? null : words;
 +    } catch {
++      return null;
++    }
++  }
++  // Null when drawing fails: pdf.js leaves out an answer or a text box altogether when writing it fails.
++  static attempt(draw) {
++    try {
++      return draw();
++    } catch (reason) {
++      warn(`DrawnWords: "${reason}".`);
 +      return null;
 +    }
 +  }
@@ -37,17 +47,8 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..1c974e7c7dbdb0b0e97b5b5b803d890b
 +  widthOf(text) {
 +    return this.ctx.measureText(text).width / 1000;
 +  }
-+  // Null when it fails: pdf.js leaves out an answer or a text box altogether when writing it fails.
-+  draw(box) {
-+    try {
-+      return this._draw(box);
-+    } catch (reason) {
-+      warn(`DrawnWords: "${reason}".`);
-+      return null;
-+    }
-+  }
 +  // Every line has its place in a box: where it starts, and how far below the top its letters stand.
-+  _draw({ lines, text, width, height, size, color, xref, changes }) {
++  draw({ lines, text, width, height, size, color, xref, changes }) {
 +    const start = Math.min(...lines.map(({ x }) => x));
 +    const end = Math.max(...lines.map(({ text, x }) => x + this.widthOf(text) * size));
 +    const baseline = lines[0].y;
@@ -136,8 +137,8 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..1c974e7c7dbdb0b0e97b5b5b803d890b
 +              })
 +            })
 +          }),
-+          // What the glyph says, for a search and for copying.
-+          ToUnicode: add(new StringStream(`/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Words def /CMapType 2 def 1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfchar <41> <${stringToUTF16HexString(text)}> endbfchar endcmap CMapName currentdict /CMap defineresource pop end end`, new Dict(xref)))
++          // What the glyph says, for a search and for copying: a glyph can't say more than 256 letters.
++          ToUnicode: add(new StringStream(`/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Words def /CMapType 2 def 1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfchar <41> <${stringToUTF16HexString(Array.from(text).slice(0, 128).join(""))}> endbfchar endcmap CMapName currentdict /CMap defineresource pop end end`, new Dict(xref)))
 +        }))
 +      })
 +    });
@@ -147,7 +148,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..1c974e7c7dbdb0b0e97b5b5b803d890b
  class FakeUnicodeFont {
    static #fontNameId = 1;
    constructor(xref, fontFamily) {
-@@ -59342,7 +59473,9 @@ class AnnotationFactory {
+@@ -59342,7 +59474,9 @@ class AnnotationFactory {
            promises.push(FreeTextAnnotation.createNewAnnotation(xref, annotation, changes, {
              evaluator,
              task,
@@ -158,7 +159,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..1c974e7c7dbdb0b0e97b5b5b803d890b
            }));
            break;
          case AnnotationEditorType.HIGHLIGHT:
-@@ -60311,6 +60444,8 @@ class WidgetAnnotation extends Annotation {
+@@ -60311,6 +60445,8 @@ class WidgetAnnotation extends Annotation {
        getArray: true
      });
      data.fieldValue = this._decodeFormValue(fieldValue);
@@ -167,7 +168,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..1c974e7c7dbdb0b0e97b5b5b803d890b
      const defaultFieldValue = getInheritableProperty({
        dict,
        key: "DV",
-@@ -60363,6 +60498,19 @@ class WidgetAnnotation extends Annotation {
+@@ -60363,6 +60499,19 @@ class WidgetAnnotation extends Annotation {
      data.required = this.hasFieldFlag(AnnotationFieldFlag.REQUIRED);
      data.hidden = this._hasFlag(data.annotationFlags, AnnotationFlag.HIDDEN) || this._hasFlag(data.annotationFlags, AnnotationFlag.NOVIEW);
    }
@@ -187,7 +188,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..1c974e7c7dbdb0b0e97b5b5b803d890b
    _decodeFormValue(formValue) {
      if (Array.isArray(formValue)) {
        const arr = formValue.map(item => this._decodeFormValue(item)).filter(item => item !== null);
-@@ -60505,6 +60653,9 @@ class WidgetAnnotation extends Annotation {
+@@ -60505,6 +60654,9 @@ class WidgetAnnotation extends Annotation {
          data: newParentDict
        });
        return newParentDict;
@@ -197,7 +198,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..1c974e7c7dbdb0b0e97b5b5b803d890b
      }
      return null;
    }
-@@ -60513,33 +60664,35 @@ class WidgetAnnotation extends Annotation {
+@@ -60513,33 +60665,38 @@ class WidgetAnnotation extends Annotation {
      const flags = this._buildFlags(storageEntry?.noView, storageEntry?.noPrint);
      let value = storageEntry?.value,
        rotation = storageEntry?.rotation;
@@ -227,8 +228,10 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..1c974e7c7dbdb0b0e97b5b5b803d890b
 -    if (appearance?.needAppearances) {
 -      needAppearances = true;
 -      appearance = null;
-+    // hubnx PDF: also where the form asks the next program to draw its answers, since not every program does.
-+    let appearance = await this._getAppearance(evaluator, task, RenderingIntentFlag.SAVE, annotationStorage);
++    // hubnx PDF: also where the form asks the next program to draw its answers, since not every program does. That one still draws
++    // a list that shows all its choices: pdf.js writes letters wrong there that the form's font doesn't have.
++    const drawsList = this._needAppearances && this.data.fieldType === "Ch" && !this.data.combo;
++    let appearance = drawsList ? null : await this._getAppearance(evaluator, task, RenderingIntentFlag.SAVE, annotationStorage);
 +    if (appearance === null && flags === undefined && !this._needAppearances) {
 +      return;
      }
@@ -239,14 +242,15 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..1c974e7c7dbdb0b0e97b5b5b803d890b
 +    let words = null;
 +    if (appearance?.needAppearances) {
 +      // hubnx PDF: with a picture of the answer no other program needs to draw it.
-+      words = this._isOffscreenCanvasSupported ? DrawnWords.create() : null;
-+      appearance = words && this._drawAnswer(words, appearance, xref, changes);
++      const answer = appearance;
++      words = this._isOffscreenCanvasSupported ? DrawnWords.create(answer.lines) : null;
++      appearance = words && DrawnWords.attempt(() => this._drawAnswer(words, answer, xref, changes));
 +      needAppearances = appearance === null;
 +    }
      const originalDict = xref.fetchIfRef(this.ref);
      if (!(originalDict instanceof Dict)) {
        return;
-@@ -60576,7 +60729,7 @@ class WidgetAnnotation extends Annotation {
+@@ -60576,7 +60733,7 @@ class WidgetAnnotation extends Annotation {
        const AP = new Dict(xref);
        dict.set("AP", AP);
        AP.set("N", newRef);
@@ -255,7 +259,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..1c974e7c7dbdb0b0e97b5b5b803d890b
          appearanceDict = new Dict(xref);
        appearanceDict.setIfName("Subtype", "Form");
        appearanceDict.set("Resources", resources);
-@@ -60595,6 +60748,59 @@ class WidgetAnnotation extends Annotation {
+@@ -60595,6 +60752,62 @@ class WidgetAnnotation extends Annotation {
      }
      dict.set("M", `D:${getModificationDate()}`);
    }
@@ -283,13 +287,16 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..1c974e7c7dbdb0b0e97b5b5b803d890b
 +    if (!size && multiLine) {
 +      for (size = 12; size > 4 && lines.flatMap(wrap).length * size * lineFactor > inner; size -= 0.5);
 +    }
-+    size ||= Math.min(inner / lineFactor, room / words.widthOf(lines[0]));
++    size ||= Math.min(inner / lineFactor, comb ? width / maxLen / Math.max(...Array.from(lines[0], letter => words.widthOf(letter))) : room / words.width);
 +    let rows = lines;
 +    let firstCell = 0;
 +    if (multiLine) {
 +      rows = lines.flatMap(wrap);
 +    } else if (comb) {
 +      rows = Array.from(lines[0]);
++      if (bidi(lines[0]).dir === "rtl") {
++        rows.reverse();
++      }
 +      firstCell = [0, Math.floor((maxLen - rows.length) / 2), maxLen - rows.length][textAlignment ?? 0];
 +    }
 +    const rowHeight = inner / Math.max(1, Math.round(inner / (size * lineFactor)));
@@ -310,12 +317,12 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..1c974e7c7dbdb0b0e97b5b5b803d890b
 +      xref,
 +      changes
 +    });
-+    return content === null ? null : `/Tx BMC q ${colors}${content} Q EMC`;
++    return `/Tx BMC q ${colors}${content} Q EMC`;
 +  }
    async _getAppearance(evaluator, task, intent, annotationStorage) {
      if (this.data.password) {
        return null;
-@@ -60670,7 +60876,13 @@ class WidgetAnnotation extends Annotation {
+@@ -60670,7 +60883,13 @@ class WidgetAnnotation extends Annotation {
      }
      if (encodingError && intent & RenderingIntentFlag.SAVE) {
        return {
@@ -330,7 +337,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..1c974e7c7dbdb0b0e97b5b5b803d890b
        };
      }
      if (encodingError && this._isOffscreenCanvasSupported) {
-@@ -61214,7 +61426,9 @@ class ButtonWidgetAnnotation extends WidgetAnnotation {
+@@ -61214,7 +61433,9 @@ class ButtonWidgetAnnotation extends WidgetAnnotation {
          return;
        }
        const defaultValue = this.data.fieldValue === this.data.exportValue;
@@ -341,7 +348,22 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..1c974e7c7dbdb0b0e97b5b5b803d890b
          return;
        }
      }
-@@ -61998,6 +62212,7 @@ class FreeTextAnnotation extends MarkupAnnotation {
+@@ -61950,6 +62171,14 @@ class FreeTextAnnotation extends MarkupAnnotation {
+   get hasTextContent() {
+     return this._hasAppearance;
+   }
++  // hubnx PDF: the words themselves are in the annotation. A look says them as the eye meets their letters, or so pdf.js reads it,
++  // which turns Hebrew and Arabic words round when they were drawn as one glyph (DrawnWords).
++  async extractTextContent(evaluator, task, viewBox) {
++    await super.extractTextContent(evaluator, task, viewBox);
++    if (this.data.textContent && this.appearance.dict.get("Resources")?.get("Font")?.has("Words")) {
++      this.data.textContent = this._contents.str.split(/\r\n?|\n/).map(line => line.trimEnd());
++    }
++  }
+   static createNewDict(annotation, xref, {
+     apRef,
+     ap
+@@ -61998,6 +62227,7 @@ class FreeTextAnnotation extends MarkupAnnotation {
    static async createNewAppearanceStream(annotation, xref, params) {
      const {
        baseFontRef,
@@ -349,7 +371,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..1c974e7c7dbdb0b0e97b5b5b803d890b
        evaluator,
        task
      } = params;
-@@ -62038,10 +62253,17 @@ class FreeTextAnnotation extends MarkupAnnotation {
+@@ -62038,10 +62268,17 @@ class FreeTextAnnotation extends MarkupAnnotation {
      const scale = fontSize / 1000;
      let totalWidth = -Infinity;
      const encodedLines = [];
@@ -359,16 +381,16 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..1c974e7c7dbdb0b0e97b5b5b803d890b
        if (encoded.length > 1) {
 -        return null;
 +        // hubnx PDF: see DrawnWords.
-+        words = changes ? DrawnWords.create() : null;
++        words = changes ? DrawnWords.create(lines) : null;
 +        if (words === null) {
 +          return null;
 +        }
-+        totalWidth = Math.max(...lines.map(text => words.widthOf(text) * fontSize));
++        totalWidth = words.width * fontSize;
 +        break;
        }
        line = encoded.join("");
        encodedLines.push(line);
-@@ -62085,21 +62307,44 @@ class FreeTextAnnotation extends MarkupAnnotation {
+@@ -62085,21 +62322,44 @@ class FreeTextAnnotation extends MarkupAnnotation {
          firstPoint = [-rect[3], rect[2] - lineAscent];
          break;
      }
@@ -380,7 +402,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..1c974e7c7dbdb0b0e97b5b5b803d890b
 -      buffer.push(`0 -${vShift} Td (${escapeString(line)}) Tj`);
 +    const buffer = ["q", `${matrix.join(" ")} 0 0 cm`, `${clipBox.join(" ")} re W n`];
 +    if (words) {
-+      const picture = words.draw({
++      const picture = DrawnWords.attempt(() => words.draw({
 +        lines: lines.map((text, i) => ({
 +          text,
 +          x: 0,
@@ -393,7 +415,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..1c974e7c7dbdb0b0e97b5b5b803d890b
 +        color,
 +        xref,
 +        changes
-+      });
++      }));
 +      if (picture === null) {
 +        return null;
 +      }
@@ -421,7 +443,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..1c974e7c7dbdb0b0e97b5b5b803d890b
      appearanceStreamDict.set("Matrix", [1, 0, 0, 1, -rect[0], -rect[1]]);
      return new StringStream(appearance, appearanceStreamDict);
    }
-@@ -63224,6 +63469,34 @@ class DatasetReader {
+@@ -63224,6 +63484,34 @@ class DatasetReader {
      const first = node.firstChild;
      return first?.nodeName === "value" ? node.children.map(child => decodeString(child.textContent)) : decodeString(node.textContent);
    }
@@ -456,7 +478,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..1c974e7c7dbdb0b0e97b5b5b803d890b
  }
  
  ;// ./src/core/intersector.js
-@@ -66534,6 +66807,8 @@ class PDFDocument {
+@@ -66534,6 +66822,8 @@ class PDFDocument {
        IsLinearized: !!this.linearization,
        IsAcroFormPresent: formInfo.hasAcroForm,
        IsXFAPresent: formInfo.hasXfa,
@@ -465,7 +487,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..1c974e7c7dbdb0b0e97b5b5b803d890b
        IsCollectionPresent: !!catalog.collection,
        IsSignaturesPresent: formInfo.hasSignatures
      };
-@@ -66857,7 +67132,11 @@ class PDFDocument {
+@@ -66857,7 +67147,11 @@ class PDFDocument {
        if (!(field instanceof Dict)) {
          continue;
        }
@@ -478,7 +500,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..1c974e7c7dbdb0b0e97b5b5b803d890b
          const sigDict = await field.getAsync("V");
          if (sigDict instanceof Dict) {
            const parsed = await this.#parseSignatureDict(field, sigDict, fieldRef);
-@@ -71521,6 +71800,22 @@ class WorkerMessageHandler {
+@@ -71521,6 +71815,22 @@ class WorkerMessageHandler {
            })));
          }
        }
@@ -501,7 +523,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..1c974e7c7dbdb0b0e97b5b5b803d890b
        if (isPureXfa) {
          promises.push(pdfManager.ensureDoc("serializeXfaData", [annotationStorage]));
        } else {
-@@ -71541,11 +71836,33 @@ class WorkerMessageHandler {
+@@ -71541,11 +71851,33 @@ class WorkerMessageHandler {
          if (!xfaData) {
            return stream.bytes;
          }
@@ -537,7 +559,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..1c974e7c7dbdb0b0e97b5b5b803d890b
        let xfaDatasetsRef = null;
        let hasXfaDatasetsEntry = false;
        if (Array.isArray(xfa)) {
-@@ -71588,12 +71905,13 @@ class WorkerMessageHandler {
+@@ -71588,12 +71920,13 @@ class WorkerMessageHandler {
          xrefInfo: newXrefInfo,
          changes,
          xref,
