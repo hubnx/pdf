@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { build } from "vite";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
-import { fillParts, isReleased, SITE_URL } from "./page-parts.ts";
+import { fillParts, SITE_URL } from "./page-parts.ts";
 
 const paths = ["/", "/about/", "/privacy/", "/terms/", "/feedback/", "/404.html"];
 const outDir = mkdtempSync(join(tmpdir(), "pdf-site-"));
@@ -125,10 +125,10 @@ test("a link to a real page shows the page's own title and description with our 
   }
 });
 
-test("all pages opt out of indexing before release and only the missing page does afterwards", () => {
+test("search engines may list every page but the missing one, and none before a release", () => {
   const noindex = 'meta[name="robots"][content="noindex"]';
   for (const [path, page] of pages) {
-    expect(!!page.querySelector(noindex)).toBe(!isReleased || path === "/404.html");
+    expect(!!page.querySelector(noindex)).toBe(path === "/404.html");
     for (const released of [false, true]) {
       const html = fillParts({ html: "<!--head-->", path, released });
       expect(!!parser.parseFromString(html, "text/html").querySelector(noindex)).toBe(!released || path === "/404.html");
