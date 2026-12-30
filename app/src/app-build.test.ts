@@ -31,7 +31,9 @@ afterAll(() => {
 });
 
 test("both pages load relative assets under /app/ or at the root, without inline scripts or styles", () => {
+  expect(files).not.toContain("assets/phone-pages.js");
   for (const [document, prefix] of [[app, "./"], [licenses, "../"]] as const) {
+    expect(document.querySelector('script[src$="phone-pages.js"]')).toBeNull();
     for (const element of document.querySelectorAll("[src], link[href]")) {
       expect(element.getAttribute("src") ?? element.getAttribute("href")).not.toMatch(/^(\/|http)/i);
     }

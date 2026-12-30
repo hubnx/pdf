@@ -35,20 +35,23 @@ export default defineConfig({
     rolldownOptions: { input: ["index.html", "licenses/index.html"] },
   },
   plugins: [pdfjsFiles(), licenses, phonePolicy, {
-    name: "phone-credits",
+    name: "phone-pages",
     apply: (_, { mode }) => mode === "phone",
+    // The shell can serve the reader at /app/ or another folder without its own page.
+    config: () => ({ base: "/" }),
     transformIndexHtml: {
-      order: "post",
-      // Name the native parts by language so both stores get the same credits.
-      handler: html => html.replace("@capacitor/android", "Capacitor (Java)")
-        .replace("@capacitor/ios", "Capacitor (Swift)")
-        .replace("| AndroidX | The Android Open Source Project |", "| Jetpack libraries | AOSP |")
-        .replaceAll("| Android apps |", "| Java builds |"),
+      order: "pre",
+      handler(html, { path }) {
+        const script = '<script vite-ignore src="/assets/phone-pages.js"></script>';
+        // Install before any links appear. The reader creates its links after mounting at #app.
+        if (path === "/index.html") return html.replace("</body>", `  ${script}\n  </body>`);
+        return html.replace("</head>", `  ${script}\n  </head>`)
+          .replace("licenses-page.css", "phone-licenses.css")
+          .replace('href="../"', 'href="/"');
+      },
     },
-    // Keep the original table of native credits alongside the page with the common labels.
     generateBundle() {
-      const notices = new URL("./NOTICES.md", import.meta.resolve("@hubnx/phone"));
-      this.emitFile({ type: "asset", fileName: "assets/native-notices.txt", source: readFileSync(notices) });
+      this.emitFile({ type: "asset", fileName: "assets/phone-pages.js", source: readFileSync(resolve("./src/phone-pages.js")) });
     },
   }],
   worker: { plugins: () => [licenses] },

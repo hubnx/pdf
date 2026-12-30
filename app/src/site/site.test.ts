@@ -46,7 +46,9 @@ test("building the site preserves an existing app", async () => {
 });
 
 test("pages load only built local files and require no inline styles, scripts or event handlers", () => {
+  expect(existsSync(join(outDir, "assets/phone-pages.js"))).toBe(false);
   for (const page of pages.values()) {
+    expect(page.querySelector('script[src$="phone-pages.js"]')).toBeNull();
     expect(page.head.querySelector('link[rel="apple-touch-icon"]')?.getAttribute("href")).toBe("/apple-touch-icon.png");
     expect(page.querySelector('meta[http-equiv="Content-Security-Policy"]')).toBeNull();
     expect(page.querySelector("style, [style], script:not([src])")).toBeNull();

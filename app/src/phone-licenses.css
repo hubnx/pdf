@@ -1,0 +1,6 @@
+@import "./theme/tokens.css";
+@import "./licenses-page.css";
+
+html {
+  padding: var(--hubnx-inset-top) var(--hubnx-inset-right) var(--hubnx-inset-bottom) var(--hubnx-inset-left);
+}

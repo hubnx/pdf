@@ -29,6 +29,7 @@ function head({ path, released, phone }: { path: string; released: boolean; phon
     '<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">',
     '<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0a0a0a">',
     '<link rel="stylesheet" href="/site.css">',
+    phone ? '<script vite-ignore src="/assets/phone-pages.js"></script>' : "",
     '<script type="module" src="/page.ts"></script>',
   ].filter(Boolean).join("\n  ");
 }

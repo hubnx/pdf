@@ -89,13 +89,13 @@
 
   // A navigation would end the picture sequence. Show each bundled page with its own stylesheet here.
   let back;
-  async function visit(signal, path, title) {
+  async function visit(signal, path, title, selector = "h1") {
     back?.();
     const link = find(`footer a[href="${path}"]`);
     const response = await fetch(link.href, { signal });
     const page = new DOMParser().parseFromString(await response.text(), "text/html");
     const app = document.body;
-    const styles = find('link[rel="stylesheet"][href^="./assets/"]');
+    const styles = find('link[rel="stylesheet"][href^="/assets/"]');
     const sheet = page.querySelector('link[rel="stylesheet"][href^="/assets/"]');
     document.head.append(sheet);
     await until(signal, () => sheet.sheet);
@@ -109,9 +109,9 @@
     };
     const edge = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--edge-top"));
     await until(signal, () => {
-      const heading = find("h1");
-      const top = heading.getBoundingClientRect().top;
-      return heading.textContent === title && top >= edge && top < innerHeight;
+      const element = find(selector);
+      const top = element.getBoundingClientRect().top;
+      return element.textContent === title && top >= edge && top < innerHeight;
     });
   }
 
@@ -122,9 +122,14 @@
       await until(signal, () => find("dialog[open] .dialog-actions"));
       find("dialog .dialog-actions button:nth-child(2)").click();
       await until(signal, () => !find("footer").hidden);
+      const before = history.length;
+      find(".skip-link").click();
+      await until(signal, () => location.hash === "#main-content");
+      if (history.length !== before) throw new Error("Skip to content added a history entry");
       await visit(signal, "/about/", "About hubnx PDF");
     },
     privacy: signal => visit(signal, "/privacy/", "Privacy"),
+    licenses: signal => visit(signal, "/licenses/", "Back to hubnx PDF", "main > a"),
     alone() {
       back();
       for (const { name } of performance.getEntriesByType("resource")) {

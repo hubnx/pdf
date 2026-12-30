@@ -51,7 +51,7 @@ test.each(["ios", "android"])("starting on %s hears the launch file and uses loc
   expect(document.querySelector(".product-link")?.textContent).toBe("hubnx PDF");
   expect(document.querySelector("header a")).toBeNull();
   expect(Array.from(document.querySelectorAll("footer a"), a => a.getAttribute("href")))
-    .toEqual(["/about/", "mailto:pdf@hubnx.com", "/privacy/", "/terms/", "licenses/"]);
+    .toEqual(["/about/", "mailto:pdf@hubnx.com", "/privacy/", "/terms/", "/licenses/"]);
   expect(document.querySelector('footer a[href^="mailto:"]')?.textContent).toBe("pdf@hubnx.com");
   document.querySelector<HTMLButtonElement>("header button")!.click();
   await vi.waitFor(() => expect(document.querySelector("footer")?.hidden).toBe(false), { timeout: 10_000 });

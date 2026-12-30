@@ -71,7 +71,7 @@ export function mountAppShell(options: AppShellOptions): AppShell {
       : element("a", { href: `${site}feedback/` }, words.footer.feedback),
     element("a", { href: `${site}privacy/` }, words.footer.privacy),
     element("a", { href: `${site}terms/` }, words.footer.terms),
-    element("a", { href: "licenses/" }, words.footer.licenses),
+    element("a", { href: import.meta.env.MODE === "phone" ? "/licenses/" : "licenses/" }, words.footer.licenses),
     element("label", { class: "theme-control" }, words.theme.label, themeSelect),
   );
 
