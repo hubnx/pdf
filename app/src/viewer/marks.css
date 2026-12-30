@@ -19,3 +19,5 @@
 @media (pointer: coarse) {
   .annotationEditorLayer > div:is(.inkEditor, .signatureEditor)::after { inset: -12px; }
 }
+/* At a small zoom Chromium and Firefox cut a pixel off that box, and with it a circle's right edge and a rectangle's bottom. */
+.canvasWrapper > svg.draw { overflow: visible; }
