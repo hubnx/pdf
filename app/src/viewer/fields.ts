@@ -37,15 +37,15 @@ const canSave = ({ id, fieldName, password, radioButton, buttonValue }: FieldInF
 const isBox = (field: Field): field is HTMLInputElement => field.type === "checkbox" || field.type === "radio";
 
 /**
- * Gives a field its name for screen readers. pdf.js does it only in a tagged PDF, and there its own name, which can come
- * later, takes this one's place. Round buttons often have only the name of their question, so each says what it stands for.
+ * Gives a field its name for screen readers. pdf.js does it only for the text fields of a tagged PDF, and its own name, which
+ * can come later, takes this one's place. Round buttons often have only their question's, so each adds what it stands for.
  */
 function nameForScreenReaders(field: Field, own: FieldInFile): void {
   if (field.hasAttribute("aria-label")) return;
   const name = nameOf(own);
   const option = own.radioButton ? own.buttonValue ?? "" : "";
-  const saysOption = ` ${name} `.toLowerCase().includes(` ${option} `.toLowerCase());
-  const full = [name, saysOption ? "" : option].filter(Boolean).join(": ");
+  const isTheSame = name.toLowerCase() === option.toLowerCase();
+  const full = [name, isTheSame ? "" : option].filter(Boolean).join(": ");
   if (full) field.setAttribute("aria-label", full);
 }
 

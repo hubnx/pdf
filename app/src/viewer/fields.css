@@ -1,9 +1,9 @@
 /* Nobody can type in a page's fields until fields.ts has switched off those that can't be saved and put the answers back. */
 .annotationLayer:not(.is-ready) { visibility: hidden; }
 
-/* pdf.js draws a black frame inside a check box that is pointed at or in use. At a phone's size it hides the tick, so ours goes around the box. */
-.annotationLayer .buttonWidgetAnnotation:is(.checkBox, .radioButton) input:is(:hover, :focus) { border-color: transparent; }
-@media (hover: hover) {
-  .annotationLayer .buttonWidgetAnnotation:is(.checkBox, .radioButton) input:enabled:hover { outline: 1px solid black; }
+/* pdf.js draws a black frame inside a check box that is pointed at or in use. At a phone's size it hides the tick, so ours goes
+   around the box, for the keyboard only. In Windows' high contrast pdf.js's own frame stays. */
+@media (forced-colors: none) {
+  .annotationLayer .buttonWidgetAnnotation:is(.checkBox, .radioButton) input:is(:hover, :focus) { border-color: transparent; }
+  .annotationLayer .buttonWidgetAnnotation:is(.checkBox, .radioButton) input:focus-visible { outline: 2px solid black; outline-offset: 1px; }
 }
-.annotationLayer .buttonWidgetAnnotation:is(.checkBox, .radioButton) input:focus-visible { outline: 2px solid black; outline-offset: 1px; }

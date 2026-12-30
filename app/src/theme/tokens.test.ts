@@ -43,6 +43,9 @@ for (const theme of ["light", "dark"] as const) {
     const page = document.createElement("div");
     page.className = "page";
     viewer.append(page);
+    const behind = document.createElement("div");
+    behind.className = "page-scroller";
+    viewer.append(behind);
     document.body.append(style, viewer);
     onTestFinished(() => { style.remove(); viewer.remove(); });
     const ring = (element: HTMLElement) => getComputedStyle(element).getPropertyValue("--hubnx-focus-ring");
@@ -50,6 +53,7 @@ for (const theme of ["light", "dark"] as const) {
     const paperRing = ring(page);
     expect(paperRing).toBe(colours.focusRingOnPaper);
     expect(contrastRatio(paperRing, "#ffffff")).toBeGreaterThanOrEqual(3);
+    expect(getComputedStyle(behind).backgroundColor).toBe(colours.behindPaper);
   });
 
   test(`${theme} text, controls and focus meet WCAG 2.2 AA and decision 14 on every ground`, () => {

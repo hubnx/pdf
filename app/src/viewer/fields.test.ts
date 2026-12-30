@@ -440,20 +440,22 @@ test("Rule: a read-only copy of a field shows its new answer, not the picture th
 
 test("Rule: a field has a name for screen readers: the PDF's own, the form's words for it, or the last part of its field name, and a round button says what it stands for", async () => {
   const round = (field: number, on: string, words: string) => widget(`/Parent ${field} 0 R /TU (${words}) /AS /Off /AP << /N << /${on} 4 0 R /Off 4 0 R >> >>`);
-  const { named, startDrawing } = await show(await open(form({
+  const { named, startDrawing, draw } = await show(await open(form({
     1: indexOf(5, 6, 9, 12, 14, 15),
     3: pageOf(5, 7, 8, 10, 11, 12, 14, 16, 17),
     15: "<< /FT /Btn /Ff 32768 /T (time) /Kids [16 0 R 17 0 R] >>",
-    16: round(15, "1", "At 11"),
-    17: round(15, "noon", "At Noon"),
+    16: round(15, "no", "Yes or no"),
+    17: round(15, "noon", "Noon"),
   })));
   const layer = await startDrawing();
-  // A tagged PDF's name for the field, which pdf.js reads itself.
-  named("city")[0]!.setAttribute("aria-label", "City of birth");
+  // pdf.js reads a text field's name in a tagged PDF itself.
+  named("person[0]")[0]!.setAttribute("aria-label", "Name of the child");
   await vi.waitFor(() => expect(layer.className).toBe("annotationLayer is-ready"));
   expect([...layer.querySelectorAll("input, select")].map((field) => field.getAttribute("aria-label"))).toEqual([
-    "Full name", "answer", "answer", "size: small", "size: large", "days", "City of birth", "At 11: 1", "At Noon",
+    "Name of the child", "answer", "answer", "size: small", "size: large", "days", "city", "Yes or no: no", "Noon",
   ]);
+  await draw();
+  expect(named("person[0]")[0]!.getAttribute("aria-label")).toBe("Full name");
 });
 
 test("Rule: a list shows no choice until there is one, also when it has only one", async () => {

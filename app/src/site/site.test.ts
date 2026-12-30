@@ -110,16 +110,18 @@ test("a link to a real page shows the page's own title and description with our 
   const size = [picture.readUInt32BE(16), picture.readUInt32BE(20)].map(String);
   for (const [path, page] of pages) {
     const said = (name: string) => page.querySelector(`meta[property="og:${name}"]`)?.getAttribute("content");
+    expect(fillParts({ html: "<!--head-->", path, phone: true })).not.toMatch(/og:|twitter:/);
     if (path === "/404.html") {
-      expect(said("title")).toBeUndefined();
+      expect(page.head.innerHTML).not.toMatch(/og:|twitter:/);
       continue;
     }
+    expect([said("type"), said("site_name")]).toEqual(["website", "hubnx PDF"]);
+    expect(page.querySelector('meta[name="twitter:card"]')?.getAttribute("content")).toBe("summary_large_image");
     expect([said("title"), said("description"), said("url")]).toEqual([
       page.title, page.querySelector('meta[name="description"]')!.getAttribute("content"), SITE_URL + path,
     ]);
     expect([said("image"), said("image:width"), said("image:height")]).toEqual([`${SITE_URL}/share.png`, ...size]);
     expect(said("image:alt")).toBeTruthy();
-    expect(fillParts({ html: "<!--head-->", path, phone: true })).not.toContain("og:");
   }
 });
 
