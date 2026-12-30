@@ -3,7 +3,7 @@ import { moreFromHubNexus } from "@hubnx/web-parts/more-from-hub-nexus";
 import { productName } from "../product.ts";
 
 export const SITE_URL = "https://pdf.hubnx.com";
-export const isReleased = false; // Turn true on release day so search engines can show the site.
+export const isReleased = true; // False asks search engines to stay away from every page.
 
 const header = `<a class="skip button button-primary" href="#main-content">Skip to content</a>
   <header>

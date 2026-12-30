@@ -175,7 +175,7 @@ test("About covers use on your own device", () => {
 });
 
 test.each(["/privacy/", "/terms/"])("%s shows the January release date", path => {
-  expect(pages.get(path)!.querySelector("main .muted")?.textContent).toBe("Updated January 5, 2027.");
+  expect(pages.get(path)!.querySelector("main .muted")?.textContent).toBe("Updated January 1, 2027.");
 });
 
 test("privacy explains handwriting requests, feedback retention and the offline phone and tablet app", () => {
