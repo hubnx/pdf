@@ -99,19 +99,19 @@ export function showPages({ container, document, label, onChange, onMarksChange,
   viewer.setDocument(pdf);
 
   // pdf.js fits the pages to the window only once. This fits them again when a phone is turned or the window changes size.
-  function fit(): void {
-    const { activeElement } = scroller.ownerDocument;
+  // Setting the zoom closes the text box that is being typed in, even when it stays the same, and a phone's keyboard can be
+  // what changed the size. So the pages wait until the typing has been over for a moment: the tap that ends it can open the next box.
+  let waiting: ReturnType<typeof setTimeout> | undefined;
+  function fit(wasTyping = false): void {
+    const isTyping = !!scroller.ownerDocument.activeElement?.matches(".freeTextEditor [contenteditable=true]");
+    waiting = isTyping || wasTyping ? setTimeout(fit, 400, isTyping) : undefined;
     const zoom = viewer.currentScaleValue;
-    // Setting the zoom closes the text box that is being typed in, even when it stays the same, and a phone's keyboard can
-    // be what changed the size. So the pages wait until the person has finished there.
-    if (activeElement?.matches(".freeTextEditor [contenteditable=true]")) activeElement.addEventListener("focusout", fit, { once: true, signal });
-    else if (Number.isNaN(Number(zoom))) viewer.currentScaleValue = zoom;
-    viewer.update();
+    if (waiting === undefined && Number.isNaN(Number(zoom))) viewer.currentScaleValue = zoom;
   }
-  const resized = new ResizeObserver(fit);
+  const resized = new ResizeObserver(() => { if (waiting === undefined) fit(); viewer.update(); });
   // A scroll bar that comes and goes changes only the content box, and fitting to that might never settle.
   resized.observe(scroller, { box: "border-box" });
-  signal.addEventListener("abort", () => resized.disconnect());
+  signal.addEventListener("abort", () => { resized.disconnect(); clearTimeout(waiting); });
 
   return {
     pageCount: document.pageCount,

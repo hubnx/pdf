@@ -222,29 +222,76 @@ test("Rule: the list shows the pinch percent until a named zoom fits the pages a
   expect(list.selectedOptions[0]?.textContent).toBe("105%");
 });
 
-test("Rule: a text box stays open while a phone's keyboard changes the window, and a new width waits for the end of the typing", async () => {
+async function typing() {
   const resize = watchResize();
-  const { view, draw, scroller } = await pages();
+  const opened = await pages();
+  const { view, draw, scroller } = opened;
   const layer = await draw();
-  await view.marks.addInView(text);
-  const box = layer.querySelector<HTMLElement>(".freeTextEditor .internal")!;
-  box.focus();
-  const before = view.getState().zoom;
-  Object.defineProperty(scroller, "clientWidth", { value: 440 });
-  resize();
+  const setZoom = vi.spyOn(PDFViewer.prototype, "currentScaleValue", "set");
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => { vi.useRealTimers(); });
+  async function openBox() {
+    await view.marks.addInView(text);
+    const box = [...layer.querySelectorAll<HTMLElement>(".freeTextEditor .internal")].at(-1)!;
+    box.focus();
+    return box;
+  }
+  const turn = (width: number) => { Object.defineProperty(scroller, "clientWidth", { value: width }); resize(); };
+  return { ...opened, layer, setZoom, openBox, turn, zoom: () => view.getState().zoom };
+}
+
+test("Rule: a text box stays open while a phone's keyboard changes the window, and a new width waits for the end of the typing", async () => {
+  const { layer, setZoom, openBox, turn, zoom } = await typing();
+  const box = await openBox();
+  const before = zoom();
+  for (const width of [320, 400, 440]) turn(width);
+  await vi.advanceTimersByTimeAsync(5000);
   expect(layer.contains(box)).toBe(true);
-  expect(view.getState().zoom).toBe(before);
+  expect(setZoom).not.toHaveBeenCalled();
   box.textContent = "Ada";
-  resize();
-  expect(document.activeElement).toBe(box);
   box.blur();
-  expect(view.getState().zoom).toBeGreaterThan(before);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(setZoom).toHaveBeenCalledTimes(1);
+  expect(zoom()).toBeGreaterThan(before);
   expect(box.textContent).toBe("Ada");
   // A mark that is only selected has the focus too, and holds nothing up.
   box.closest<HTMLElement>(".freeTextEditor")!.focus();
-  Object.defineProperty(scroller, "clientWidth", { value: 320 });
-  resize();
-  expect(view.getState().zoom).toBe(before);
+  turn(320);
+  expect(zoom()).toBe(before);
+});
+
+test("Rule: the tap that leaves an empty text box can open the next one, and a new width takes neither away", async () => {
+  const { layer, setZoom, openBox, turn } = await typing();
+  let box = await openBox();
+  turn(440);
+  for (const wait of [399, 250, 1]) {
+    await vi.advanceTimersByTimeAsync(wait);
+    box.blur();
+    await vi.advanceTimersByTimeAsync(300);
+    // The keyboard goes and comes back.
+    turn(440);
+    box = await openBox();
+  }
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(layer.contains(box)).toBe(true);
+  expect(setZoom).not.toHaveBeenCalled();
+});
+
+test("Rule: a new width doesn't wait for a text box that is gone", async () => {
+  const { setZoom, openBox, turn } = await typing();
+  const box = await openBox();
+  turn(440);
+  box.closest(".freeTextEditor")!.remove();
+  await vi.advanceTimersByTimeAsync(800);
+  expect(setZoom).toHaveBeenCalledTimes(1);
+});
+
+test("Rule: closing the PDF ends the wait for the end of the typing", async () => {
+  const { view, openBox, turn } = await typing();
+  await openBox();
+  turn(440);
+  view.destroy();
+  expect(vi.getTimerCount()).toBe(0);
 });
 
 test("Rule: closing the PDF removes even the listeners for a pinch in progress", async () => {
