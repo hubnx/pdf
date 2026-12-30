@@ -444,6 +444,7 @@ test("Rule: a field has a name for screen readers: the PDF's own, the form's wor
     1: indexOf(5, 6, 9, 12, 14, 15),
     3: pageOf(5, 7, 8, 10, 11, 12, 14, 16, 17),
     15: "<< /FT /Btn /Ff 32768 /T (time) /Kids [16 0 R 17 0 R] >>",
+    12: widget("/FT /Ch /Ff 2097152 /T (order.days) /TU ( ) /Opt [(Mon) (Tue)]"),
     16: round(15, "no", "Yes or no"),
     17: round(15, "noon", "Noon"),
   })));

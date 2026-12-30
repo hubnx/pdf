@@ -45,9 +45,10 @@ for (const theme of ["light", "dark"] as const) {
     viewer.append(page);
     const behind = document.createElement("div");
     behind.className = "page-scroller";
-    viewer.append(behind);
-    document.body.append(style, viewer);
-    onTestFinished(() => { style.remove(); viewer.remove(); });
+    behind.dataset.theme = theme;
+    behind.append(viewer);
+    document.body.append(style, behind);
+    onTestFinished(() => { style.remove(); behind.remove(); });
     const ring = (element: HTMLElement) => getComputedStyle(element).getPropertyValue("--hubnx-focus-ring");
     expect(ring(viewer)).toBe(colours.focusRing);
     const paperRing = ring(page);

@@ -27,7 +27,7 @@ function shareTags({ html, path }: { html: string; path: string }): string[] {
   const tags = {
     type: "website",
     site_name: productName,
-    title,
+    title: title.replaceAll('"', "&quot;"),
     description,
     url: SITE_URL + path,
     image: `${SITE_URL}/share.png`,
