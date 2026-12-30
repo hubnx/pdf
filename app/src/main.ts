@@ -2,6 +2,8 @@
 import "./theme/tokens.css";
 import "./shell/app-shell.css";
 import { createThemeController } from "./theme/theme-controller.ts";
+import { fetchAhead } from "./document/pdf-loader.ts";
+import { latinHandwriting } from "./fonts/handwriting.ts";
 import { startDownload } from "./local-download/download.ts";
 import { browserShare, type SaveFile, type ShareFile } from "./local-download/hand-over.ts";
 import { createReader } from "./reader/reader.ts";
@@ -133,5 +135,8 @@ export function bootApp(options?: {
 if (!import.meta.env?.VITEST) {
   if (import.meta.env.MODE === "phone" && phoneOf(document)) {
     void import("./phone-shell.ts").then(({ phoneOptions }) => bootApp(phoneOptions));
-  } else bootApp();
+  } else {
+    bootApp();
+    void fetchAhead(latinHandwriting);
+  }
 }

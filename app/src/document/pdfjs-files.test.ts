@@ -1,7 +1,7 @@
-import { getDocument, VerbosityLevel } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { getDocument, GlobalWorkerOptions, VerbosityLevel } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { build, type Rolldown } from "vite";
 import { afterEach, expect, test, vi } from "vitest";
-import { openPdfDocument } from "./pdf-loader.ts";
+import { fetchAhead, openPdfDocument } from "./pdf-loader.ts";
 import { pdfjsFiles } from "./pdfjs-files.ts";
 
 vi.mock("pdfjs-dist/legacy/build/pdf.mjs", async (importOriginal) => {
@@ -25,8 +25,20 @@ async function toldPdfjs() {
   return vi.mocked(getDocument).mock.lastCall![0] as Record<string, unknown>;
 }
 
+/** What is fetched before a PDF is opened. The connection fails for the first file. */
+async function fetchedAhead(files: readonly string[]) {
+  const fetched: string[] = [];
+  vi.stubGlobal("fetch", async (address: string) => {
+    if (fetched.push(address) === 1) throw new TypeError("no connection");
+    return new Response("");
+  });
+  await fetchAhead(files);
+  return fetched;
+}
+
 test("Rule: a build ships the files pdf.js needs where the app tells pdf.js to look, with their licenses", async () => {
   const told = await toldPdfjs();
+  const [worker, ...fetched] = await fetchedAhead([]);
   const built = await build({
     configFile: false, logLevel: "silent", plugins: [pdfjsFiles()],
     build: { write: false, rollupOptions: { input: new URL("./pdf-header.ts", import.meta.url).pathname } },
@@ -37,8 +49,17 @@ test("Rule: a build ships the files pdf.js needs where the app tells pdf.js to l
     `${told.cMapUrl}90ms-RKSJ-H.bcmap`, `${told.cMapUrl}Adobe-Japan1-UCS2.bcmap`, `${told.cMapUrl}LICENSE`,
     `${told.standardFontDataUrl}FoxitDingbats.pfb`, `${told.standardFontDataUrl}LICENSE_FOXIT`,
     `${told.wasmUrl}openjpeg.wasm`, `${told.wasmUrl}jbig2.wasm`, `${told.wasmUrl}qcms_bg.wasm`, `${told.wasmUrl}LICENSE_JBIG2`,
-    `${told.iccUrl}CGATS001Compat-v2-micro.icc`, `${told.iccUrl}LICENSE`,
+    `${told.iccUrl}CGATS001Compat-v2-micro.icc`, `${told.iccUrl}LICENSE`, ...fetched,
   ]) expect(shipped).toContain(file);
+  expect(worker).toBe(GlobalWorkerOptions.workerSrc);
+});
+
+test("Rule: the first PDF opens without a connection once the app is open", async () => {
+  const told = await toldPdfjs();
+  expect(await fetchedAhead(["handwriting.woff2"])).toEqual(expect.arrayContaining([
+    GlobalWorkerOptions.workerSrc, `${told.wasmUrl}openjpeg.wasm`, `${told.wasmUrl}jbig2.wasm`, `${told.wasmUrl}qcms_bg.wasm`,
+    `${told.standardFontDataUrl}FoxitDingbats.pfb`, `${told.standardFontDataUrl}FoxitSymbol.pfb`, "handwriting.woff2",
+  ]));
 });
 
 test("Rule: pdf.js's warnings, which can quote the document, stay out of the console", async () => {

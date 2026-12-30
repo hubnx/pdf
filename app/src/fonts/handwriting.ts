@@ -1,4 +1,4 @@
-import type { HandwritingFontSpec } from "../signature/type.ts";
+import { handwritingFonts, type HandwritingFontSpec } from "../signature/type.ts";
 
 // Keep even the smallest file out of the initial page download.
 import caveatCyrillic from "@fontsource/caveat/files/caveat-cyrillic-400-normal.woff2?url&no-inline";
@@ -39,6 +39,9 @@ const files: Record<FontId, string[]> = {
   "gveret-levin": [gveretLevinHebrew, gveretLevinLatin],
   kalam: [kalamDevanagari, kalamLatinExtended, kalamLatin],
 };
+
+/** The files for a name in Latin letters. */
+export const latinHandwriting: readonly string[] = handwritingFonts.filter(({ script }) => script === "latin").flatMap(({ id }) => files[id]);
 
 const requested = new WeakMap<FontFaceSet, Set<FontId>>();
 

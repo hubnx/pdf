@@ -91,6 +91,22 @@ function pdfjsFileAddresses() {
   return { cMapUrl: `${href}cmaps/`, standardFontDataUrl: `${href}standard_fonts/`, wasmUrl: `${href}wasm/`, iccUrl: `${href}iccs/` };
 }
 
+const workerAddress = () => new URL("pdfjs-dist/legacy/build/pdf.worker.mjs", import.meta.url).href;
+
+/**
+ * Puts what most PDFs need, and the files given, into the browser's cache as soon as the app is open. To see that nothing is
+ * uploaded, people turn their connection off before they open their first PDF.
+ */
+export async function fetchAhead(files: readonly string[]): Promise<void> {
+  const { standardFontDataUrl, wasmUrl } = pdfjsFileAddresses();
+  await Promise.allSettled([
+    workerAddress(),
+    ...["openjpeg.wasm", "jbig2.wasm", "qcms_bg.wasm"].map((name) => wasmUrl + name),
+    ...["FoxitDingbats.pfb", "FoxitSymbol.pfb"].map((name) => standardFontDataUrl + name),
+    ...files,
+  ].map(async (address) => (await fetch(address, { priority: "low" })).arrayBuffer()));
+}
+
 export async function openPdfDocument({
   bytes, password, maxBytes = DEFAULT_MAX_PDF_BYTES, signal,
 }: {
@@ -110,7 +126,7 @@ export async function openPdfDocument({
     signal?.throwIfAborted();
     const inBrowser = typeof window !== "undefined";
     if (inBrowser) {
-      GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/legacy/build/pdf.worker.mjs", import.meta.url).href;
+      GlobalWorkerOptions.workerSrc = workerAddress();
     }
     const options = {
       data: new Uint8Array(bytes), password, isEvalSupported: false, useSystemFonts: true,
