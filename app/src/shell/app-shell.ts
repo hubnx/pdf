@@ -59,7 +59,7 @@ export function mountAppShell(options: AppShellOptions): AppShell {
   backButton.prepend(makeIcon({ ownerDocument, name: "back" }));
   const homeLink = kind ? element("span") : element("a", { href: productSite, rel: "noopener noreferrer" });
   homeLink.className = "product-link";
-  homeLink.append(element("img", { src: `${import.meta.env.BASE_URL}favicon.svg`, alt: "", width: "28", height: "28" }), words.appTitle);
+  homeLink.append(element("img", { src: `${import.meta.env.BASE_URL}icon.svg`, alt: "", width: "28", height: "28" }), words.appTitle);
   const fileNameHeading = element("h1", { class: "document-filename" });
   const themeSelect = element("select", { class: "theme-select" }, ...themeOptions.map(([value, label]) => element("option", { value }, label)));
   themeSelect.value = options.initialThemePreference ?? "system";

@@ -31,7 +31,7 @@ afterAll(() => rmSync(outDir, { recursive: true, force: true }));
 
 test("the six pages and public files build without clearing the output or creating the app", () => {
   expect(pages.size).toBe(6);
-  for (const file of ["robots.txt", "sitemap.xml", "favicon.svg"]) expect(read(file)).toBeTruthy();
+  for (const file of ["robots.txt", "sitemap.xml", "favicon.svg", "icon.svg"]) expect(read(file)).toBeTruthy();
   expect(read("existing.txt")).toBe("keep");
   expect(existsSync(join(outDir, "app"))).toBe(false);
 });

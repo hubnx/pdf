@@ -61,8 +61,8 @@ test("the stylesheets load only relative assets", () => {
   }
 });
 
-test("the favicon and versioned pdf.js resources ship, except QuickJS", () => {
-  expect(read(join(outDir, "favicon.svg"))).toBe(read("public/favicon.svg"));
+test("the icons and versioned pdf.js resources ship, except QuickJS", () => {
+  for (const file of ["favicon.svg", "icon.svg"]) expect(read(join(outDir, file))).toBe(read("public/" + file));
   expect(readFileSync(join(outDir, "apple-touch-icon.png")).equals(readFileSync("src/site/public/apple-touch-icon.png"))).toBe(true);
   const { version } = JSON.parse(read("node_modules/pdfjs-dist/package.json"));
   expect(files.filter(file => /quickjs/i.test(file))).toEqual([]);

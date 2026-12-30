@@ -298,7 +298,7 @@ test.each([320, 639, 640])("the header fits a long filename at %i px and hides t
   expect(link.href).toBe("https://pdf.hubnx.com/");
   expect(link.textContent).toBe(words.appTitle);
   const icon = link.querySelector("img")!;
-  expect(icon.getAttribute("src")).toBe(`${import.meta.env.BASE_URL}favicon.svg`);
+  expect(icon.getAttribute("src")).toBe(`${import.meta.env.BASE_URL}icon.svg`);
   expect([icon.alt, icon.width, icon.height]).toEqual(["", 28, 28]);
   const back = header.querySelector("button")!;
   const heading = header.querySelector("h1")!;

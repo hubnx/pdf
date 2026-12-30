@@ -7,7 +7,7 @@ export const isReleased = false; // Turn true on release day so search engines c
 
 const header = `<a class="skip button button-primary" href="#main-content">Skip to content</a>
   <header>
-    <a class="brand" href="/"><img src="/favicon.svg" alt="" width="28" height="28">${productName}</a>
+    <a class="brand" href="/"><img src="/icon.svg" alt="" width="28" height="28">${productName}</a>
     <a href="/app/">Open a PDF</a>
   </header>`;
 
