@@ -16,6 +16,7 @@ const footer = ({ phone }: { phone: boolean }) => `<footer>
     ${phone ? "" : '<a href="/feedback/">Feedback</a>'}
     <a href="/privacy/">Privacy</a>
     <a href="/terms/">Terms</a>
+    ${phone ? "" : '<a href="https://github.com/hubnx/pdf">Source code</a>'}
     <a href="/app/licenses/">Open-source licenses</a>
   </footer>`;
 

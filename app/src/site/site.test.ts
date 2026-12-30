@@ -86,7 +86,7 @@ test("each page has its own title, one main heading, a working skip link and com
     expect(links("header a")).toEqual([["hubnx PDF", "/"], ["Open a PDF", "/app/"]]);
     expect(links("footer a")).toEqual([
       ["About", "/about/"], ["Feedback", "/feedback/"], ["Privacy", "/privacy/"],
-      ["Terms", "/terms/"], ["Open-source licenses", "/app/licenses/"],
+      ["Terms", "/terms/"], ["Source code (opens in a new tab)", "https://github.com/hubnx/pdf"], ["Open-source licenses", "/app/licenses/"],
     ]);
   }
   expect(titles.size).toBe(pages.size);
