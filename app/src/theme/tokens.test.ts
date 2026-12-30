@@ -62,6 +62,9 @@ for (const theme of ["light", "dark"] as const) {
       expect(contrastRatio(colours.focusRing, ground)).toBeGreaterThanOrEqual(3);
       expect(contrastRatio(colours.borderStrong, ground)).toBeGreaterThanOrEqual(3);
     }
+    // White paper shows where it ends, and so does the focus ring around the pages.
+    expect(contrastRatio("#ffffff", colours.behindPaper)).toBeGreaterThanOrEqual(1.25);
+    expect(contrastRatio(colours.focusRing, colours.behindPaper)).toBeGreaterThanOrEqual(3);
     expect(contrastRatio(colours.tileGlyph, colours.tileBackground)).toBeGreaterThanOrEqual(5.8);
     expect(contrastRatio(colours.textOnAccent, colours.accent)).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(colours.textOnAccent, colours.accentHover)).toBeGreaterThanOrEqual(4.5);

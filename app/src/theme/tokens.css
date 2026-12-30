@@ -44,6 +44,7 @@
   --hubnx-canvas: #ffffff;
   --hubnx-surface: #f5f5f5;
   --hubnx-surface-raised: #ffffff;
+  --hubnx-behind-paper: #e5e5e5;
   --hubnx-border: #e5e5e5;
   --hubnx-border-strong: #808080;
   --hubnx-text-primary: #0a0a0a;
@@ -65,6 +66,7 @@
   --hubnx-canvas: #0a0a0a;
   --hubnx-surface: #171717;
   --hubnx-surface-raised: #262626;
+  --hubnx-behind-paper: #0a0a0a;
   --hubnx-border: #2e2e2e;
   --hubnx-border-strong: #737373;
   --hubnx-text-primary: #fafafa;

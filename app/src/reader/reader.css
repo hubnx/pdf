@@ -13,7 +13,7 @@
 .document-viewport:has(> .reader-pages) { display: flex; flex-direction: column; min-height: min-content; padding: 0; overflow: hidden; }
 .document-viewport { --reader-right: var(--hubnx-inset-right); }
 .reader-pages { position: relative; flex: 1; min-height: 8rem; margin-left: var(--hubnx-inset-left); margin-right: var(--reader-right); }
-.page-scroller { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; }
+.page-scroller { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; background: var(--hubnx-behind-paper); }
 .page-scroller:focus-visible { outline-offset: calc(-1 * var(--hubnx-focus-ring-width)); }
 
 .reader-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--hubnx-spacing-xs) var(--hubnx-spacing-md); padding: var(--hubnx-spacing-xs) var(--hubnx-spacing-sm); background: var(--hubnx-surface); border-bottom: 1px solid var(--hubnx-border); }
