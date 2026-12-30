@@ -1,6 +1,6 @@
 export class InvalidColourError extends Error {
   constructor(hex: string) {
-    super(`Expected a colour in #RGB or #RRGGBB format, received "${hex}".`);
+    super(`Expected a color in #RGB or #RRGGBB format, received "${hex}".`);
     this.name = "InvalidColourError";
   }
 }

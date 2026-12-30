@@ -6,6 +6,8 @@ Open [pdf.hubnx.com](https://pdf.hubnx.com/), choose the form someone sent you, 
 
 [Open a PDF](https://pdf.hubnx.com/app/) · [Privacy](https://pdf.hubnx.com/privacy/) · [Licenses](https://pdf.hubnx.com/app/licenses/)
 
+If hubnx PDF is useful to you, a star on GitHub helps other people find it.
+
 ## What it does
 
 - **Fills in a form**: its boxes, lists and check marks, or anywhere on a page that has none.
@@ -14,7 +16,7 @@ Open [pdf.hubnx.com](https://pdf.hubnx.com/), choose the form someone sent you, 
 - **Opens a PDF that has a password**, if you know it.
 - **Checks its own work**: it opens the copy it saved again and tells you if an answer is missing from it.
 
-It can't sign with a certificate (a digital ID), send a PDF round for others to sign, change the text already in a PDF, or work out the totals of a form that adds itself up.
+It can't sign with a certificate (a digital ID), send a PDF around for others to sign, change the text already in a PDF, or work out the totals of a form that adds itself up.
 
 ## What's missing for you?
 
