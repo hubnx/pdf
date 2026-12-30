@@ -1,16 +1,164 @@
 diff --git a/legacy/build/pdf.worker.mjs b/legacy/build/pdf.worker.mjs
-index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..263655d665b89573d68e898e56ba2506845f581f 100644
+index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..1c974e7c7dbdb0b0e97b5b5b803d890b22d47847 100644
 --- a/legacy/build/pdf.worker.mjs
 +++ b/legacy/build/pdf.worker.mjs
 @@ -23,6 +23,7 @@
   * pdfjsVersion = 6.5.438
   * pdfjsBuild = 0a4153349
   */
-+/* Changed by HubNX, Inc. for hubnx PDF in 2026: how forms are saved. Each change has a comment that starts with "hubnx PDF:". */
++/* Changed by HubNX, Inc. for hubnx PDF in 2026: how forms and added text are saved. Each change has a comment that starts with "hubnx PDF:". */
  /******/ var __webpack_modules__ = ({
  
  /***/ 463
-@@ -60311,6 +60312,8 @@ class WidgetAnnotation extends Annotation {
+@@ -44455,6 +44456,136 @@ function createDefaultAppearance({
+ }) {
+   return `/${escapePDFName(fontName)} ${fontSize} Tf ${getPdfColor(fontColor, true)}`;
+ }
++// hubnx PDF: the words of an answer or a text box that the PDF's own font can't write, drawn with this device's fonts. They go
++// into the copy as a picture, since many programs show nothing for words that nobody has drawn, or leave those letters out.
++// The picture is the one glyph of a font: Apple's programs draw a form's answers themselves, and then leave out only text.
++class DrawnWords {
++  constructor() {
++    this.ctx = new OffscreenCanvas(8, 8).getContext("2d", {
++      willReadFrequently: true
++    });
++    this.ctx.font = "1000px sans-serif";
++  }
++  // Null where a browser can't draw here, or gives noise for what a canvas holds, so that sites can't recognize a person by it.
++  static create() {
++    try {
++      const words = new DrawnWords();
++      return words.ctx.getImageData(0, 0, 8, 8).data.some(Boolean) ? null : words;
++    } catch {
++      return null;
++    }
++  }
++  // The width of a text in points when its letters are one point high.
++  widthOf(text) {
++    return this.ctx.measureText(text).width / 1000;
++  }
++  // Null when it fails: pdf.js leaves out an answer or a text box altogether when writing it fails.
++  draw(box) {
++    try {
++      return this._draw(box);
++    } catch (reason) {
++      warn(`DrawnWords: "${reason}".`);
++      return null;
++    }
++  }
++  // Every line has its place in a box: where it starts, and how far below the top its letters stand.
++  _draw({ lines, text, width, height, size, color, xref, changes }) {
++    const start = Math.min(...lines.map(({ x }) => x));
++    const end = Math.max(...lines.map(({ text, x }) => x + this.widthOf(text) * size));
++    const baseline = lines[0].y;
++    // Letters can reach out of their line, but not out of the box.
++    const left = Math.max(0, start - size / 2);
++    const right = Math.min(width, end + size / 2);
++    const top = Math.max(0, baseline - 1.5 * size);
++    const bottom = Math.min(height, lines.at(-1).y + size);
++    if (right <= left || bottom <= top) {
++      return "";
++    }
++    // Sharp in print, and never more dots than a phone can hold.
++    const scale = Math.min(6, Math.sqrt(4e6 / ((right - left) * (bottom - top))));
++    const canvas = new OffscreenCanvas(Math.ceil((right - left) * scale), Math.ceil((bottom - top) * scale));
++    const ctx = canvas.getContext("2d", {
++      willReadFrequently: true
++    });
++    ctx.font = `${size * scale}px sans-serif`;
++    ctx.fillStyle = Util.makeHexColor(...color);
++    for (const { text, x, y } of lines) {
++      ctx.fillText(text, (x - left) * scale, (y - top) * scale);
++    }
++    const {
++      data,
++      width: columns,
++      height: rows
++    } = ctx.getImageData(0, 0, canvas.width, canvas.height);
++    // Gives the memory back at once, since a form can have hundreds of answers.
++    canvas.width = canvas.height = 0;
++    const colors = new Uint8Array(data.length / 4 * 3);
++    const opacity = new Uint8Array(data.length / 4);
++    for (let i = 0, j = 0; i < data.length; i += 4) {
++      colors[j++] = data[i];
++      colors[j++] = data[i + 1];
++      colors[j++] = data[i + 2];
++      opacity[i / 4] = data[i + 3];
++    }
++    const dictOf = entries => {
++      const dict = new Dict(xref);
++      for (const [key, value] of Object.entries(entries)) {
++        dict.set(key, value);
++      }
++      return dict;
++    };
++    const add = data => {
++      const ref = xref.getNewTemporaryRef();
++      changes.put(ref, {
++        data
++      });
++      return ref;
++    };
++    const picture = (bytes, colorSpace, more) => add(new Stream(bytes, 0, 0, dictOf({
++      Type: Name.get("XObject"),
++      Subtype: Name.get("Image"),
++      Width: columns,
++      Height: rows,
++      ColorSpace: Name.get(colorSpace),
++      BitsPerComponent: 8,
++      ...more
++    })));
++    // A glyph is measured from the start of its baseline, in thousandths of its size.
++    const unit = 1000 / size;
++    const place = [columns / scale, 0, 0, rows / scale, left - start, baseline - top - rows / scale].map(n => core_utils_numberToString(n * unit));
++    const advance = Math.round((end - start) * unit);
++    this.resources = dictOf({
++      Font: dictOf({
++        Words: add(dictOf({
++          Type: Name.get("Font"),
++          Subtype: Name.get("Type3"),
++          FontBBox: [(left - start) * unit, (baseline - bottom) * unit, (right - start) * unit, (baseline - top) * unit].map(Math.round),
++          FontMatrix: [0.001, 0, 0, 0.001, 0, 0],
++          FirstChar: 65,
++          LastChar: 65,
++          Widths: [advance],
++          Encoding: dictOf({
++            Type: Name.get("Encoding"),
++            Differences: [65, Name.get("words")]
++          }),
++          CharProcs: dictOf({
++            words: add(new StringStream(`${advance} 0 d0 ${place.join(" ")} cm /Words Do`, new Dict(xref)))
++          }),
++          Resources: dictOf({
++            XObject: dictOf({
++              Words: picture(colors, "DeviceRGB", {
++                SMask: picture(opacity, "DeviceGray")
++              })
++            })
++          }),
++          // What the glyph says, for a search and for copying.
++          ToUnicode: add(new StringStream(`/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Words def /CMapType 2 def 1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfchar <41> <${stringToUTF16HexString(text)}> endbfchar endcmap CMapName currentdict /CMap defineresource pop end end`, new Dict(xref)))
++        }))
++      })
++    });
++    return `BT ${getPdfColor(color, true)} /Words ${core_utils_numberToString(size)} Tf 1 0 0 1 ${core_utils_numberToString(start)} ${core_utils_numberToString(height - baseline)} Tm (A) Tj ET`;
++  }
++}
+ class FakeUnicodeFont {
+   static #fontNameId = 1;
+   constructor(xref, fontFamily) {
+@@ -59342,7 +59473,9 @@ class AnnotationFactory {
+           promises.push(FreeTextAnnotation.createNewAnnotation(xref, annotation, changes, {
+             evaluator,
+             task,
+-            baseFontRef
++            baseFontRef,
++            // hubnx PDF: where a picture of the words goes.
++            changes: isOffscreenCanvasSupported ? changes : null
+           }));
+           break;
+         case AnnotationEditorType.HIGHLIGHT:
+@@ -60311,6 +60444,8 @@ class WidgetAnnotation extends Annotation {
        getArray: true
      });
      data.fieldValue = this._decodeFormValue(fieldValue);
@@ -19,7 +167,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..263655d665b89573d68e898e56ba2506
      const defaultFieldValue = getInheritableProperty({
        dict,
        key: "DV",
-@@ -60363,6 +60366,19 @@ class WidgetAnnotation extends Annotation {
+@@ -60363,6 +60498,19 @@ class WidgetAnnotation extends Annotation {
      data.required = this.hasFieldFlag(AnnotationFieldFlag.REQUIRED);
      data.hidden = this._hasFlag(data.annotationFlags, AnnotationFlag.HIDDEN) || this._hasFlag(data.annotationFlags, AnnotationFlag.NOVIEW);
    }
@@ -39,7 +187,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..263655d665b89573d68e898e56ba2506
    _decodeFormValue(formValue) {
      if (Array.isArray(formValue)) {
        const arr = formValue.map(item => this._decodeFormValue(item)).filter(item => item !== null);
-@@ -60505,6 +60521,9 @@ class WidgetAnnotation extends Annotation {
+@@ -60505,6 +60653,9 @@ class WidgetAnnotation extends Annotation {
          data: newParentDict
        });
        return newParentDict;
@@ -49,7 +197,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..263655d665b89573d68e898e56ba2506
      }
      return null;
    }
-@@ -60513,13 +60532,14 @@ class WidgetAnnotation extends Annotation {
+@@ -60513,33 +60664,35 @@ class WidgetAnnotation extends Annotation {
      const flags = this._buildFlags(storageEntry?.noView, storageEntry?.noPrint);
      let value = storageEntry?.value,
        rotation = storageEntry?.rotation;
@@ -66,7 +214,123 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..263655d665b89573d68e898e56ba2506
        return;
      }
      if (rotation === undefined) {
-@@ -61214,7 +61234,9 @@ class ButtonWidgetAnnotation extends WidgetAnnotation {
+       rotation = this.rotation;
+     }
+-    let appearance = null;
+-    if (!this._needAppearances) {
+-      appearance = await this._getAppearance(evaluator, task, RenderingIntentFlag.SAVE, annotationStorage);
+-      if (appearance === null && flags === undefined) {
+-        return;
+-      }
+-    } else {}
+-    let needAppearances = false;
+-    if (appearance?.needAppearances) {
+-      needAppearances = true;
+-      appearance = null;
++    // hubnx PDF: also where the form asks the next program to draw its answers, since not every program does.
++    let appearance = await this._getAppearance(evaluator, task, RenderingIntentFlag.SAVE, annotationStorage);
++    if (appearance === null && flags === undefined && !this._needAppearances) {
++      return;
+     }
+     const {
+       xref
+     } = evaluator;
++    let needAppearances = false;
++    let words = null;
++    if (appearance?.needAppearances) {
++      // hubnx PDF: with a picture of the answer no other program needs to draw it.
++      words = this._isOffscreenCanvasSupported ? DrawnWords.create() : null;
++      appearance = words && this._drawAnswer(words, appearance, xref, changes);
++      needAppearances = appearance === null;
++    }
+     const originalDict = xref.fetchIfRef(this.ref);
+     if (!(originalDict instanceof Dict)) {
+       return;
+@@ -60576,7 +60729,7 @@ class WidgetAnnotation extends Annotation {
+       const AP = new Dict(xref);
+       dict.set("AP", AP);
+       AP.set("N", newRef);
+-      const resources = this._getSaveFieldResources(xref),
++      const resources = words?.resources ?? this._getSaveFieldResources(xref),
+         appearanceDict = new Dict(xref);
+       appearanceDict.setIfName("Subtype", "Form");
+       appearanceDict.set("Resources", resources);
+@@ -60595,6 +60748,59 @@ class WidgetAnnotation extends Annotation {
+     }
+     dict.set("M", `D:${getModificationDate()}`);
+   }
++  // hubnx PDF: lays an answer out as pdf.js does, with the widths of the device's fonts.
++  _drawAnswer(words, { lines, width, height, rise, colors }, xref, changes) {
++    const { comb, maxLen, multiLine, textAlignment, defaultAppearanceData } = this.data;
++    const lineFactor = (/* inlined export .LINE_FACTOR */1.35);
++    const room = width - 4;
++    const inner = height - 2;
++    let size = defaultAppearanceData.fontSize;
++    const fits = text => words.widthOf(text.trimEnd()) * size <= room;
++    const wrap = line => {
++      const rows = [""];
++      for (const word of line.match(/\S+\s*|\s+/g) ?? []) {
++        // A word that is wider than the field, or a language without spaces, goes on in the next row.
++        for (const part of fits(word) ? [word] : word) {
++          if (rows.at(-1) && !fits(rows.at(-1) + part)) {
++            rows.push("");
++          }
++          rows[rows.length - 1] += part;
++        }
++      }
++      return rows.map(row => row.trimEnd());
++    };
++    if (!size && multiLine) {
++      for (size = 12; size > 4 && lines.flatMap(wrap).length * size * lineFactor > inner; size -= 0.5);
++    }
++    size ||= Math.min(inner / lineFactor, room / words.widthOf(lines[0]));
++    let rows = lines;
++    let firstCell = 0;
++    if (multiLine) {
++      rows = lines.flatMap(wrap);
++    } else if (comb) {
++      rows = Array.from(lines[0]);
++      firstCell = [0, Math.floor((maxLen - rows.length) / 2), maxLen - rows.length][textAlignment ?? 0];
++    }
++    const rowHeight = inner / Math.max(1, Math.round(inner / (size * lineFactor)));
++    const content = words.draw({
++      lines: rows.map((text, i) => {
++        const free = width - words.widthOf(text) * size;
++        return {
++          text,
++          x: comb ? (firstCell + i + 0.5) * width / maxLen - (width - free) / 2 : [2, free / 2, free - 2][textAlignment ?? 0],
++          y: multiLine ? 1 + rowHeight * (i + 1 - BASELINE_FACTOR) : (height + rise * size) / 2
++        };
++      }),
++      text: lines.join("\n"),
++      width,
++      height,
++      size,
++      color: defaultAppearanceData.fontColor,
++      xref,
++      changes
++    });
++    return content === null ? null : `/Tx BMC q ${colors}${content} Q EMC`;
++  }
+   async _getAppearance(evaluator, task, intent, annotationStorage) {
+     if (this.data.password) {
+       return null;
+@@ -60670,7 +60876,13 @@ class WidgetAnnotation extends Annotation {
+     }
+     if (encodingError && intent & RenderingIntentFlag.SAVE) {
+       return {
+-        needAppearances: true
++        needAppearances: true,
++        // hubnx PDF: what is needed to draw the answer: see _drawAnswer.
++        lines,
++        width: totalWidth,
++        height: totalHeight,
++        rise: font.ascent - Math.abs(font.descent) || (/* inlined export .LINE_FACTOR */1.35) - 2 * (/* inlined export .LINE_DESCENT_FACTOR */0.35),
++        colors
+       };
+     }
+     if (encodingError && this._isOffscreenCanvasSupported) {
+@@ -61214,7 +61426,9 @@ class ButtonWidgetAnnotation extends WidgetAnnotation {
          return;
        }
        const defaultValue = this.data.fieldValue === this.data.exportValue;
@@ -77,7 +341,87 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..263655d665b89573d68e898e56ba2506
          return;
        }
      }
-@@ -63224,6 +63246,34 @@ class DatasetReader {
+@@ -61998,6 +62212,7 @@ class FreeTextAnnotation extends MarkupAnnotation {
+   static async createNewAppearanceStream(annotation, xref, params) {
+     const {
+       baseFontRef,
++      changes,
+       evaluator,
+       task
+     } = params;
+@@ -62038,10 +62253,17 @@ class FreeTextAnnotation extends MarkupAnnotation {
+     const scale = fontSize / 1000;
+     let totalWidth = -Infinity;
+     const encodedLines = [];
++    let words = null;
+     for (let line of lines) {
+       const encoded = helv.encodeString(line);
+       if (encoded.length > 1) {
+-        return null;
++        // hubnx PDF: see DrawnWords.
++        words = changes ? DrawnWords.create() : null;
++        if (words === null) {
++          return null;
++        }
++        totalWidth = Math.max(...lines.map(text => words.widthOf(text) * fontSize));
++        break;
+       }
+       line = encoded.join("");
+       encodedLines.push(line);
+@@ -62085,21 +62307,44 @@ class FreeTextAnnotation extends MarkupAnnotation {
+         firstPoint = [-rect[3], rect[2] - lineAscent];
+         break;
+     }
+-    const buffer = ["q", `${matrix.join(" ")} 0 0 cm`, `${clipBox.join(" ")} re W n`, `BT`, `${getPdfColor(color, true)}`, `0 Tc /Helv ${core_utils_numberToString(newFontSize)} Tf`];
+-    buffer.push(`${firstPoint.join(" ")} Td (${escapeString(encodedLines[0])}) Tj`);
+-    const vShift = core_utils_numberToString(lineHeight);
+-    for (let i = 1, ii = encodedLines.length; i < ii; i++) {
+-      const line = encodedLines[i];
+-      buffer.push(`0 -${vShift} Td (${escapeString(line)}) Tj`);
++    const buffer = ["q", `${matrix.join(" ")} 0 0 cm`, `${clipBox.join(" ")} re W n`];
++    if (words) {
++      const picture = words.draw({
++        lines: lines.map((text, i) => ({
++          text,
++          x: 0,
++          y: lineAscent + i * lineHeight
++        })),
++        text: value,
++        width: w,
++        height: h,
++        size: newFontSize,
++        color,
++        xref,
++        changes
++      });
++      if (picture === null) {
++        return null;
++      }
++      buffer.push(`1 0 0 1 ${clipBox[0]} ${clipBox[1]} cm`, picture);
++    } else {
++      buffer.push("BT", `${getPdfColor(color, true)}`, `0 Tc /Helv ${core_utils_numberToString(newFontSize)} Tf`);
++      buffer.push(`${firstPoint.join(" ")} Td (${escapeString(encodedLines[0])}) Tj`);
++      const vShift = core_utils_numberToString(lineHeight);
++      for (let i = 1, ii = encodedLines.length; i < ii; i++) {
++        const line = encodedLines[i];
++        buffer.push(`0 -${vShift} Td (${escapeString(line)}) Tj`);
++      }
++      buffer.push("ET");
+     }
+-    buffer.push("ET", "Q");
++    buffer.push("Q");
+     const appearance = buffer.join("\n");
+     const appearanceStreamDict = new Dict(xref);
+     appearanceStreamDict.set("FormType", 1);
+     appearanceStreamDict.setIfName("Subtype", "Form");
+     appearanceStreamDict.setIfName("Type", "XObject");
+     appearanceStreamDict.set("BBox", rect);
+-    appearanceStreamDict.set("Resources", resources);
++    appearanceStreamDict.set("Resources", words?.resources ?? resources);
+     appearanceStreamDict.set("Matrix", [1, 0, 0, 1, -rect[0], -rect[1]]);
+     return new StringStream(appearance, appearanceStreamDict);
+   }
+@@ -63224,6 +63469,34 @@ class DatasetReader {
      const first = node.firstChild;
      return first?.nodeName === "value" ? node.children.map(child => decodeString(child.textContent)) : decodeString(node.textContent);
    }
@@ -112,7 +456,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..263655d665b89573d68e898e56ba2506
  }
  
  ;// ./src/core/intersector.js
-@@ -66534,6 +66584,8 @@ class PDFDocument {
+@@ -66534,6 +66807,8 @@ class PDFDocument {
        IsLinearized: !!this.linearization,
        IsAcroFormPresent: formInfo.hasAcroForm,
        IsXFAPresent: formInfo.hasXfa,
@@ -121,7 +465,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..263655d665b89573d68e898e56ba2506
        IsCollectionPresent: !!catalog.collection,
        IsSignaturesPresent: formInfo.hasSignatures
      };
-@@ -66857,7 +66909,11 @@ class PDFDocument {
+@@ -66857,7 +67132,11 @@ class PDFDocument {
        if (!(field instanceof Dict)) {
          continue;
        }
@@ -134,7 +478,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..263655d665b89573d68e898e56ba2506
          const sigDict = await field.getAsync("V");
          if (sigDict instanceof Dict) {
            const parsed = await this.#parseSignatureDict(field, sigDict, fieldRef);
-@@ -71521,6 +71577,22 @@ class WorkerMessageHandler {
+@@ -71521,6 +71800,22 @@ class WorkerMessageHandler {
            })));
          }
        }
@@ -157,7 +501,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..263655d665b89573d68e898e56ba2506
        if (isPureXfa) {
          promises.push(pdfManager.ensureDoc("serializeXfaData", [annotationStorage]));
        } else {
-@@ -71541,11 +71613,33 @@ class WorkerMessageHandler {
+@@ -71541,11 +71836,33 @@ class WorkerMessageHandler {
          if (!xfaData) {
            return stream.bytes;
          }
@@ -193,7 +537,7 @@ index 7b0cb751f79191b4eb706ede7c3bd3dd891e428a..263655d665b89573d68e898e56ba2506
        let xfaDatasetsRef = null;
        let hasXfaDatasetsEntry = false;
        if (Array.isArray(xfa)) {
-@@ -71588,12 +71682,13 @@ class WorkerMessageHandler {
+@@ -71588,12 +71905,13 @@ class WorkerMessageHandler {
          xrefInfo: newXrefInfo,
          changes,
          xref,
