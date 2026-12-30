@@ -144,6 +144,46 @@ test("Rule: only an untouched field with the same answer can change number in th
   expect((await document.saveCopy()).missing).toEqual([{ pageNumber: 1, field: "city" }]);
 });
 
+test("Rule: a renumbered radio or checkbox group must keep the same chosen option", async () => {
+  const { document, pdf, give } = await open(form());
+  const radioPage = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << >> /Annots [5 0 R 7 0 R 8 0 R 12 0 R 14 0 R 15 0 R 16 0 R] >>";
+  const radioChanged = form({
+    3: radioPage,
+    9: "<< /FT /Btn /Ff 32768 /T (order.size[0]) /V /large /Kids [15 0 R 16 0 R] >>",
+    15: button({ field: size, on: "small" }),
+    16: button({ field: size, on: "large", state: "large" }),
+  });
+  const radioSame = form({
+    3: radioPage,
+    9: "<< /FT /Btn /Ff 32768 /T (order.size[0]) /V /small /Kids [15 0 R 16 0 R] >>",
+    15: button({ field: size, on: "small", state: "small" }),
+    16: button({ field: size, on: "large" }),
+  });
+  const checkboxPage = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << >> /Annots [5 0 R 10 0 R 11 0 R 12 0 R 14 0 R 15 0 R 16 0 R] >>";
+  const checkboxChanged = form({
+    3: checkboxPage,
+    6: "<< /FT /Btn /T (answer) /V /no /Kids [15 0 R 16 0 R] >>",
+    15: button({ field: answer, on: "yes" }),
+    16: button({ field: answer, on: "no", state: "no" }),
+  });
+  const checkboxSame = form({
+    3: checkboxPage,
+    6: "<< /FT /Btn /T (answer) /V /yes /Kids [15 0 R 16 0 R] >>",
+    15: button({ field: answer, on: "yes", state: "yes" }),
+    16: button({ field: answer, on: "no" }),
+  });
+  vi.spyOn(pdf, "saveDocument")
+    .mockResolvedValueOnce(radioChanged)
+    .mockResolvedValueOnce(radioSame)
+    .mockResolvedValueOnce(checkboxChanged)
+    .mockResolvedValueOnce(checkboxSame);
+  give("5R", "Ada");
+  expect((await document.saveCopy()).missing).toEqual([{ pageNumber: 1, field: "size" }]);
+  expect((await document.saveCopy()).missing).toEqual([]);
+  expect((await document.saveCopy()).missing).toEqual([{ pageNumber: 1, field: "answer" }]);
+  expect((await document.saveCopy()).missing).toEqual([]);
+});
+
 test("Rule: an answer the person took away is gone from the copy and isn't reported as lost, however a list says nothing", async () => {
   const { document, give } = await open(form());
   give("5R", "");

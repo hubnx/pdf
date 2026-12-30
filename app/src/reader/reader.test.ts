@@ -284,6 +284,38 @@ test("a file waits for signature storage and asks before losing the fallback dra
   await vi.waitFor(() => expect(document.querySelector("dialog[open]")?.textContent).toContain("lease.pdf"), { timeout: 10_000 });
 });
 
+test.each(["Back", "Open"])("Rule: %s stays open when a save finishes with missing answers during signature storage", async action => {
+  let release!: () => void;
+  const { open, send, pdf, view } = bootPhone("android", {
+    async request<T>(name: string, change: () => T): Promise<Awaited<T>> {
+      if (name === signaturesStorageKey) await new Promise<void>(resolve => { release = resolve; });
+      return await change();
+    },
+  });
+  await open("lease.pdf");
+  view.edit();
+  makeSignature();
+  useDrawing({ keep: true });
+  await vi.waitFor(() => expect(release).toBeDefined(), { timeout: 10_000 });
+  if (action === "Back") expect(backCancelled()).toBe(true);
+  else send(Promise.resolve(pdfFile("other.pdf")));
+  await setImmediate();
+  pdf.saveCopy.mockResolvedValueOnce(partial);
+  saveButton().click();
+  await vi.waitFor(() => expect(container.querySelector(".reader-problem")?.textContent).toBe(words.reader.missingFromCopy(partial.missing)), { timeout: 10_000 });
+  await setImmediate();
+  release();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  await setImmediate();
+  expect(view.destroy).not.toHaveBeenCalled();
+  expect(container.querySelector(".document-filename")?.textContent).toBe("lease.pdf");
+  expect(container.querySelector(".reader-problem:not([hidden])")?.textContent).toBe(words.reader.missingFromCopy(partial.missing));
+  // After seeing the warning, asking again closes without prompting for the same changes.
+  if (action === "Back") expect(backCancelled()).toBe(true);
+  else send(Promise.resolve(pdfFile("other.pdf")));
+  await vi.waitFor(() => expect(view.destroy).toHaveBeenCalledOnce(), { timeout: 10_000 });
+});
+
 test("the latest incoming PDF shares the answer to an open replacement question", async () => {
   const { open, view, send } = bootPhone();
   await open("lease.pdf");

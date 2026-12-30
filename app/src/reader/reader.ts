@@ -234,21 +234,30 @@ export function createReader({ container, fillAndSign, signatures, now, save, sh
       }
     }
     let copying: Promise<boolean> | undefined;
+    let copyRun = 0;
+    let failedCopyRun = 0;
     /** One copy after the other: pdf.js mixes up the parts of two that it makes at once. */
     function queueCopy(action: CopyAction): void {
       // A queued copy can start before the browser paints the previous copy's warning.
       if (!copying) {
+        copyRun += 1;
         notice.replaceChildren();
         note.hidden = true;
         note.textContent = "";
         copyProblems.clear();
         showProblem(null);
       }
-      const made = copying ? copying.then(() => makeCopy(action)) : makeCopy(action);
+      const run = copyRun;
+      const made = (copying ? copying.then(() => makeCopy(action)) : makeCopy(action)).then((ok) => {
+        if (!ok) failedCopyRun = run;
+        else if (failedCopyRun === run) failedCopyRun = 0;
+        return ok;
+      });
       copying = made;
       void made.finally(() => { if (copying === made) copying = undefined; });
     }
     async function askToClose(): Promise<boolean> {
+      const runBefore = copyRun;
       // During Save and close the person can still change the pages or ask for another copy.
       while (!signal.aborted) {
         // What is wrong with a copy that is still being made is said on this page.
@@ -256,6 +265,8 @@ export function createReader({ container, fillAndSign, signatures, now, save, sh
           if (!await copying) return false;
           continue;
         }
+        // A copy can finish with a warning while closing waits on storage or a dialog.
+        if (failedCopyRun > runBefore && failedCopyRun === copyRun) return false;
         // If storage fails, the drawing will be available only in this panel.
         if (keeping.size) {
           await Promise.all(keeping);

@@ -49,11 +49,14 @@ function pageAnswer({ checkBox, radioButton, fieldValue, exportValue, buttonValu
 
 /** One choice of a list comes alone or in a list, and none as null, an empty text or an empty list.
  * Empty and shared export values need the choice's index to tell them apart, deferred to January. */
-function answerKey(answer: unknown, fieldName?: string): string {
-  return JSON.stringify([fieldName, [answer].flat().filter((choice) => choice !== null && choice !== "")]);
+function answerKey(answer: unknown, fieldName?: string, option?: readonly [string, string | null | undefined]): string {
+  return JSON.stringify([fieldName, option ?? null, [answer].flat().filter((choice) => choice !== null && choice !== "")]);
 }
 
 const namedAnswer = (field: InFile) => answerKey(pageAnswer(field), field.fieldName);
+const optionOf = ({ checkBox, radioButton, exportValue, buttonValue }: InFile): readonly [string, string | null | undefined] | undefined =>
+  checkBox ? ["check", exportValue] : radioButton ? ["radio", buttonValue] : undefined;
+const untouchedAnswer = (field: InFile) => answerKey(pageAnswer(field), field.fieldName, optionOf(field));
 
 const nameOf = ({ alternativeText, fieldName = "" }: InFile) => alternativeText || fieldName.split(".").at(-1)!.replace(/\[\d+\]$/, "");
 
@@ -71,10 +74,10 @@ function findMissing({ original, copy, given }: { original: Pages; copy: Pages; 
 
   function isInCopy(field: InFile, saved: InFile | undefined, savedAnswers: ReadonlySet<string>): boolean {
     const { id, fieldName, radioButton, buttonValue } = field;
-    // An untouched field can change number. Its name and answer must still be on the same page.
+    // An untouched field can change number. Its name, option and answer must still be on the same page.
     if (!answered.has(fieldName)) {
-      if (saved) return namedAnswer(field) === namedAnswer(saved);
-      return !fieldName || savedAnswers.has(namedAnswer(field));
+      if (saved) return untouchedAnswer(field) === untouchedAnswer(saved);
+      return !fieldName || savedAnswers.has(untouchedAnswer(field));
     }
     const value = given.get(id)?.value;
     if (value === undefined || buttonValue === null) return true;
@@ -87,7 +90,7 @@ function findMissing({ original, copy, given }: { original: Pages; copy: Pages; 
     const pageNumber = index + 1;
     const page = copy[index]!;
     const saved = new Map(page.map((field) => [field.id, field]));
-    const savedAnswers = new Set(page.map(namedAnswer));
+    const savedAnswers = new Set(page.map(untouchedAnswer));
     const added = [...given.values()].filter(({ pageIndex }) => pageIndex === index);
     // The buttons of one field on a page are one answer.
     const missing = onPage.filter((field) => !isInCopy(field, saved.get(field.id), savedAnswers));
