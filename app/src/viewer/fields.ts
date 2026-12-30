@@ -1,5 +1,6 @@
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { EventBus } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
+import { nameOf } from "../document/checked-copy.ts";
 import "./fields.css";
 
 type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
@@ -8,6 +9,8 @@ type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 interface FieldInFile {
   id: string;
   fieldName?: string;
+  /** Its name for people. */
+  alternativeText?: string;
   password?: boolean;
   checkBox?: boolean;
   radioButton?: boolean;
@@ -32,6 +35,19 @@ const canSave = ({ id, fieldName, password, radioButton, buttonValue }: FieldInF
   /^\d+R/.test(id) && !password && !(radioButton && (!fieldName || (buttonValue ?? null) === null));
 
 const isBox = (field: Field): field is HTMLInputElement => field.type === "checkbox" || field.type === "radio";
+
+/**
+ * Gives a field its name for screen readers. pdf.js does it only in a tagged PDF, and there its own name, which can come
+ * later, takes this one's place. Round buttons often have only the name of their question, so each says what it stands for.
+ */
+function nameForScreenReaders(field: Field, own: FieldInFile): void {
+  if (field.hasAttribute("aria-label")) return;
+  const name = nameOf(own);
+  const option = own.radioButton ? own.buttonValue ?? "" : "";
+  const saysOption = ` ${name} `.toLowerCase().includes(` ${option} `.toLowerCase());
+  const full = [name, saysOption ? "" : option].filter(Boolean).join(": ");
+  if (full) field.setAttribute("aria-label", full);
+}
 
 function showAnswer(field: Field, answer: unknown): void {
   if (answer === undefined) return;
@@ -124,6 +140,7 @@ export function keepAnswers({ pdf, eventBus, pages, cannotSave, signal }: {
       const { name } = field;
       const id = field.dataset.elementId!;
       const own = inFile.get(id) ?? { id };
+      nameForScreenReaders(field, own);
       if (!canSave(own)) {
         field.disabled = true;
         field.title = cannotSave;

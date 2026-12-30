@@ -58,7 +58,8 @@ const optionOf = ({ checkBox, radioButton, exportValue, buttonValue }: InFile): 
   checkBox ? ["check", exportValue] : radioButton ? ["radio", buttonValue] : undefined;
 const untouchedAnswer = (field: InFile) => answerKey(pageAnswer(field), field.fieldName, optionOf(field));
 
-const nameOf = ({ alternativeText, fieldName = "" }: InFile) => alternativeText || fieldName.split(".").at(-1)!.replace(/\[\d+\]$/, "");
+/** What people call a field: the name the form gives it for them, or the last part of its own. */
+export const nameOf = ({ alternativeText, fieldName = "" }: Pick<InFile, "alternativeText" | "fieldName">): string => alternativeText || fieldName.split(".").at(-1)!.replace(/\[\d+\]$/, "");
 
 /** What the pages showed, with what was given to save, and the copy's pages don't. Something added to a page has no field. */
 function findMissing({ original, copy, given }: { original: Pages; copy: Pages; given: ReadonlyMap<string, ToSave> }): readonly MissingFromCopy[] {
