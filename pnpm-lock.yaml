@@ -230,8 +230,8 @@ importers:
         specifier: ^5.3.2
         version: 5.3.2
       '@hubnx/web-parts':
-        specifier: github:hubnx/web-parts#3e202d6b38e54c5d3f3a438a613ab3e8d3fad538
-        version: https://codeload.github.com/hubnx/web-parts/tar.gz/3e202d6b38e54c5d3f3a438a613ab3e8d3fad538
+        specifier: github:hubnx/web-parts#c788e1b5011b7b36ac32850545f42c9cd913d651
+        version: https://codeload.github.com/hubnx/web-parts/tar.gz/c788e1b5011b7b36ac32850545f42c9cd913d651
       compare-versions:
         specifier: ^6.1.1
         version: 6.1.1
@@ -243,8 +243,8 @@ importers:
         version: 6.5.438(patch_hash=93f95d459b22299cac6684c2df92fbe139e021f60bfa9b781e067fe1c29e3dc2)
     devDependencies:
       '@hubnx/phone':
-        specifier: github:hubnx/web-parts#3e202d6b38e54c5d3f3a438a613ab3e8d3fad538&path:/phone
-        version: https://codeload.github.com/hubnx/web-parts/tar.gz/3e202d6b38e54c5d3f3a438a613ab3e8d3fad538#path:/phone
+        specifier: github:hubnx/web-parts#c788e1b5011b7b36ac32850545f42c9cd913d651&path:/phone
+        version: https://codeload.github.com/hubnx/web-parts/tar.gz/c788e1b5011b7b36ac32850545f42c9cd913d651#path:/phone
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
@@ -381,13 +381,13 @@ packages:
   '@fontsource/yomogi@5.3.2':
     resolution: {integrity: sha512-ftf1IOaXf5ctOHagv9kcsfs9TJFxAbgiFGGDFG3JZ6Z0SkgxFZ1Ae/IZah0T4sKzw9E7juPDrq5WabvewkvvwQ==}
 
-  '@hubnx/phone@https://codeload.github.com/hubnx/web-parts/tar.gz/3e202d6b38e54c5d3f3a438a613ab3e8d3fad538#path:/phone':
-    resolution: {gitHosted: true, integrity: sha512-8rRCZ7XflGVI4UjGfXG118OqtqcHcBvWpkXSrrBK8AtaZ3SfZMVfM1IaWmW9ic9aw188HffoC0Dl25rdTqGGsQ==, path: /phone, tarball: https://codeload.github.com/hubnx/web-parts/tar.gz/3e202d6b38e54c5d3f3a438a613ab3e8d3fad538}
+  '@hubnx/phone@https://codeload.github.com/hubnx/web-parts/tar.gz/c788e1b5011b7b36ac32850545f42c9cd913d651#path:/phone':
+    resolution: {gitHosted: true, integrity: sha512-EXXIm0jgsOaTRNqEZNP9OAOHz23z6Mt7QHoZTIBm0wJ/H1hhWTtHWohTguLCGuvoHhykDzOeF/srfvaBaMnBLw==, path: /phone, tarball: https://codeload.github.com/hubnx/web-parts/tar.gz/c788e1b5011b7b36ac32850545f42c9cd913d651}
     version: 0.1.0
     hasBin: true
 
-  '@hubnx/web-parts@https://codeload.github.com/hubnx/web-parts/tar.gz/3e202d6b38e54c5d3f3a438a613ab3e8d3fad538':
-    resolution: {gitHosted: true, integrity: sha512-8rRCZ7XflGVI4UjGfXG118OqtqcHcBvWpkXSrrBK8AtaZ3SfZMVfM1IaWmW9ic9aw188HffoC0Dl25rdTqGGsQ==, tarball: https://codeload.github.com/hubnx/web-parts/tar.gz/3e202d6b38e54c5d3f3a438a613ab3e8d3fad538}
+  '@hubnx/web-parts@https://codeload.github.com/hubnx/web-parts/tar.gz/c788e1b5011b7b36ac32850545f42c9cd913d651':
+    resolution: {gitHosted: true, integrity: sha512-EXXIm0jgsOaTRNqEZNP9OAOHz23z6Mt7QHoZTIBm0wJ/H1hhWTtHWohTguLCGuvoHhykDzOeF/srfvaBaMnBLw==, tarball: https://codeload.github.com/hubnx/web-parts/tar.gz/c788e1b5011b7b36ac32850545f42c9cd913d651}
     version: 0.2.0
     peerDependencies:
       modern-screenshot: 4.7.0
@@ -1581,7 +1581,7 @@ snapshots:
 
   '@fontsource/yomogi@5.3.2': {}
 
-  '@hubnx/phone@https://codeload.github.com/hubnx/web-parts/tar.gz/3e202d6b38e54c5d3f3a438a613ab3e8d3fad538#path:/phone':
+  '@hubnx/phone@https://codeload.github.com/hubnx/web-parts/tar.gz/c788e1b5011b7b36ac32850545f42c9cd913d651#path:/phone':
     dependencies:
       '@capacitor/android': 8.7.1(@capacitor/core@8.7.1)
       '@capacitor/core': 8.7.1
@@ -1591,7 +1591,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@hubnx/web-parts@https://codeload.github.com/hubnx/web-parts/tar.gz/3e202d6b38e54c5d3f3a438a613ab3e8d3fad538': {}
+  '@hubnx/web-parts@https://codeload.github.com/hubnx/web-parts/tar.gz/c788e1b5011b7b36ac32850545f42c9cd913d651': {}
 
   '@ionic/cli-framework-output@2.2.8':
     dependencies:

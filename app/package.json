@@ -30,13 +30,13 @@
     "@fontsource/mynerve": "^5.3.1",
     "@fontsource/nanum-pen-script": "^5.3.1",
     "@fontsource/yomogi": "^5.3.2",
-    "@hubnx/web-parts": "github:hubnx/web-parts#3e202d6b38e54c5d3f3a438a613ab3e8d3fad538",
+    "@hubnx/web-parts": "github:hubnx/web-parts#c788e1b5011b7b36ac32850545f42c9cd913d651",
     "compare-versions": "^6.1.1",
     "fflate": "^0.8.4",
     "pdfjs-dist": "^6.5.438"
   },
   "devDependencies": {
-    "@hubnx/phone": "github:hubnx/web-parts#3e202d6b38e54c5d3f3a438a613ab3e8d3fad538&path:/phone",
+    "@hubnx/phone": "github:hubnx/web-parts#c788e1b5011b7b36ac32850545f42c9cd913d651&path:/phone",
     "@types/node": "^26.6.12",
     "axe-core": "^4.14.1",
     "happy-dom": "^21.0.4",
